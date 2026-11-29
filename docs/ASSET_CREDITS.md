@@ -13,3 +13,18 @@ All are public-domain works. The images come from Wikimedia Commons ("Public dom
 | sunflowers.jpg | Vincent van Gogh, *Sunflowers* (1888) | Vincent Willem van Gogh 127.jpg |
 | almond.jpg | Vincent van Gogh, *Almond Blossom* (1890) | Vincent van Gogh - Almond blossom - Google Art Project.jpg |
 | pearl.jpg | Johannes Vermeer, *Girl with a Pearl Earring* (c. 1665) | 1665 Girl with a Pearl Earring.jpg |
+
+## Paintings (G-type, `public/tour-assets/g-type/v10/art/`)
+
+Cropped from the same seven public-domain Wikimedia Commons images listed above:
+
+| File | Source | Frame |
+|---|---|---|
+| g00_pearl.jpg | Vermeer, *Girl with a Pearl Earring* | Entrance |
+| g01_parasol.jpg | Monet, *Woman with a Parasol* | Living room |
+| g02_sunflowers.jpg | Van Gogh, *Sunflowers* | Master bedroom |
+| g03_milkmaid.jpg | Vermeer, *The Milkmaid* | Master bedroom |
+| g04_renoir.jpg | Renoir, *Luncheon of the Boating Party* (detail) | Master bedroom |
+| g05_starry.jpg | Van Gogh, *The Starry Night* | Bedroom 2 |
+| g06–g09_renoir.jpg | Renoir, *Luncheon of the Boating Party* (four details) | Bedroom 2 photo wall |
+| g10/g11_almond.jpg | Van Gogh, *Almond Blossom* (left/right halves) | Bedroom 3 |

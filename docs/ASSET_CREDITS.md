@@ -1,6 +1,6 @@
 # Third-party assets used in the 3D tours
 
-## Paintings (E-type, `public/tour-assets/e-type/v6/art/`)
+## Paintings (E-type, `public/tour-assets/e-type/v7/art/`)
 
 All are public-domain works. The images come from Wikimedia Commons ("Public domain" licence on each file page) and are cropped to each frame's aspect ratio.
 

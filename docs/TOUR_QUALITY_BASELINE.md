@@ -67,3 +67,14 @@ next to E-Type and fix whatever looks flatter, darker or more artificial.
 - Wet-room cladding must not run along the joint between two rects of the same room (a toilet / tub alcove would be
   sealed behind a tile skin); `clad(..., others=)` cuts those edges.
 - Terrace floors meet the lawn with no gap: a strip without a floor box blocks walking and shows as a dark slot.
+
+## Desktop "model-house" look (src/tour/look.js)
+
+- Desktop renders through an MSAA half-float target, then one final pass: soft bloom on the brightest pixels,
+  highlight roll-off, a gentle contrast/saturation grade and a light vignette. Phones keep the direct path.
+  `?look=0` / `?look=1` forces it off / on for side-by-side checks.
+- Polished floors (`GLOSS_FLOORS` in tour.js, extendable per unit with `scene.json` `floors`) get a real planar
+  reflection (mirrored camera, half resolution, mip blur by roughness, Fresnel-weighted, only on the floor plane).
+  Floor meshes are excluded from their own reflection pass.
+- Room probes stay LDR JPEGs; `hdrProbe()` lifts their near-white part (windows, coves, lamps) into HDR before
+  PMREM so glossy stone, lacquer and glass show real highlights. `scene.json` `probeGain` tunes it per unit.

@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import './tour.css';
+import { hdrProbe, createPost, createPlanar } from './look.js';
 
 /* ---------- where the 3D assets live (Cloudflare R2 in production) ---------- */
 const TYPE = (location.pathname.match(/\/tour\/([\w-]+)/) || [null, 'e-type'])[1];
@@ -25,7 +26,11 @@ if (isTouch) {
 
 /* ---------- renderer / scene ---------- */
 const canvas = document.getElementById('view');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+// Desktop renders through the "model-house" post pass (MSAA target + bloom + photographic grade, see look.js);
+// phones keep the direct path for frame rate. ?look=0 / ?look=1 forces it off / on for comparison.
+const LOOK_Q = new URLSearchParams(location.search).get('look');
+const POST = LOOK_Q ? LOOK_Q === '1' : !(isTouch || Math.min(screen.width, screen.height) < 820);
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !POST, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, isTouch ? 1.5 : 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NoToneMapping;
@@ -36,9 +41,12 @@ const FOV = 90;
 const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 2000); // near 0.1: better depth precision on phones (walk radius is 0.17)
 camera.rotation.order = 'YXZ';
 
+const post = POST ? createPost(renderer) : null;
+const planar = POST ? createPlanar(renderer, { height: 0.004 }) : null;
 function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setSize(w, h, false);
+  if (post) { const pr = renderer.getPixelRatio(); post.setSize(Math.round(w * pr), Math.round(h * pr)); planar.setSize(Math.round(w * pr), Math.round(h * pr)); }
   camera.aspect = w / h;
   camera.fov = FOV;
   camera.updateProjectionMatrix();
@@ -134,8 +142,15 @@ function decal(m, key) {
   if (lv) { m.polygonOffset = true; m.polygonOffsetFactor = -lv; m.polygonOffsetUnits = -4 * lv; }
   return m;
 }
+// floors that get a planar reflection on desktop: [strength, f0, blur (mip levels)]
+const GLOSS_FLOORS = {
+  MAT_RI_MARBLE_FLOOR: [0.55, 0.06, 1.4], MAT_RI_ENTRY_STONE: [0.5, 0.06, 1.6], MAT_G_MARBLE_FLOOR: [0.55, 0.06, 1.4],
+  MAT_G_MARBLE_FLOOR_WHITE: [0.55, 0.06, 1.4], MAT_G_TILE_GREY_FLOOR_1200x600: [0.32, 0.05, 2.4],
+  MAT_M_TILE_DARK_GREY: [0.35, 0.05, 2.2], MAT_M_TERRACE_TILE: [0.28, 0.05, 2.6], ...(data.floors || {})
+};
 function makeMat(name, baked) {
-  const key = MATCLS[name] || DECAL[name] ? name : name.replace(/\.\d{3}$/, '');
+  const key = MATCLS[name] || DECAL[name] || GLOSS_FLOORS[name] ? name : name.replace(/\.\d{3}$/, '');
+  if (planar && GLOSS_FLOORS[key]) { const m = decal(new THREE.MeshBasicMaterial({ map: baked }), key); planar.apply(m, ...GLOSS_FLOORS[key]); m.userData.planar = true; return m; }
   const c = CLS[MATCLS[key]];
   if (!c) return decal(new THREE.MeshBasicMaterial({ map: baked }), key);
   const m = decal(new THREE.MeshStandardMaterial({
@@ -145,6 +160,7 @@ function makeMat(name, baked) {
   m.userData.cls = MATCLS[key]; boxProject(m); reflective.push(m); return m;
 }
 
+const planarMeshes = [];
 const jobs = data.groups.map(async g => {
   const [glb, tex] = await Promise.all([loadGLB(g.glb), g.tex ? loadTex(g.tex) : null]);
   const mats = groupMats[g.name] = [];
@@ -177,6 +193,7 @@ const jobs = data.groups.map(async g => {
         o.material = m; mats.push(m);
       } else {
         const m = makeMat(o.material?.name || '', tex); o.material = m; mats.push(m);
+        if (m.userData.planar) planarMeshes.push(o);   // not drawn into their own reflection (feedback loop)
         if (m.isMeshStandardMaterial) o.geometry.computeVertexNormals();
       }
     } else if (g.kind === 'glass') {
@@ -211,8 +228,7 @@ function setProbe(p) {
   };
   if (probeCache[p.id]) return apply(probeCache[p.id]);
   probeLoader.load(url(p.url), t => {
-    t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
-    const env = pmrem.fromEquirectangular(t).texture; t.dispose();
+    const env = hdrProbe(renderer, pmrem, t, data.probeGain ?? 5.0); t.dispose();
     probeCache[p.id] = env; apply(env);
   });
 }
@@ -224,6 +240,7 @@ if (data.pano) loadTex(data.pano).then(t => {
 });
 
 await Promise.all(jobs);
+if (planar) planar.hide(planarMeshes);
 pct.textContent = '준비 완료'; bar.style.width = '100%'; go.classList.add('ready');
 
 /* ---------- collision ---------- */
@@ -357,7 +374,9 @@ function teleport(x, z, toYaw) {
 
 window.__tc = { // small hook for automated QA screenshots
   go(i, p = 0) { const v = data.views[i]; const f = floorAt(v.p[0], v.p[2], 99); player.set(v.p[0], f + EYE, v.p[2]); feet = f; yaw = v.yaw; pitch = p; flyTo = null; },
-  look(y, p) { yaw = y; pitch = p; }, at(x, z, y) { const f = floorAt(x, z, 99); player.set(x, f + EYE, z); feet = f; yaw = y; flyTo = null; }, get pos() { return [player.x, player.y, player.z, yaw, pitch]; }
+  look(y, p) { yaw = y; pitch = p; }, at(x, z, y) { const f = floorAt(x, z, 99); player.set(x, f + EYE, z); feet = f; yaw = y; flyTo = null; }, get pos() { return [player.x, player.y, player.z, yaw, pitch]; },
+  cls(c, k) { Object.assign(CLS[c], k); for (const m of reflective) if (m.userData.cls === c) { if (k.r !== undefined) m.roughness = k.r; if (k.env !== undefined) m.envMapIntensity = k.env; } },
+  post: () => post && post.uniforms
 };
 
 /* ---------- options ---------- */
@@ -493,5 +512,6 @@ renderer.setAnimationLoop(() => {
   const rn = roomName(); if (rn !== lastRoom) { lastRoom = rn; roomEl.textContent = rn || TYPE_LABEL; }
   const rid = roomId(); if (rid) setProbe(probeFor(rid));
   drawMap();
-  renderer.render(scene, camera);
+  if (planar) planar.update(scene, camera);
+  if (post) post.render(scene, camera); else renderer.render(scene, camera);
 });

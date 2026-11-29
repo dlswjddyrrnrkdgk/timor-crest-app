@@ -341,7 +341,8 @@ if (isTouch) {
         const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
         joyV = { x, y }; setKnob(x, y); used = true;
       } else if (t.identifier === lookT) {
-        yaw += (t.clientX - last.x) * 0.0055; pitch += (t.clientY - last.y) * 0.0055;
+        // the view turns the way the finger moves (drag right → look right, drag up → look up), like the mouse
+        yaw -= (t.clientX - last.x) * 0.0055; pitch -= (t.clientY - last.y) * 0.0055;
         pitch = Math.max(-1.35, Math.min(1.35, pitch)); last = { x: t.clientX, y: t.clientY }; used = true;
       }
     }

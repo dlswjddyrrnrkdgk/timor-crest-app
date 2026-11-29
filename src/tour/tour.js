@@ -9,7 +9,7 @@ import { hdrProbe, createPost, createPlanar } from './look.js';
 const TYPE = (location.pathname.match(/\/tour\/([\w-]+)/) || [null, 'e-type'])[1];
 const ASSET_ROOT = (import.meta.env.VITE_TOUR_ASSET_BASE || '/tour-assets').replace(/\/$/, '');
 // Assets are cached as immutable, so every asset update must ship under a new version folder.
-const ASSET_VERSION = { 'g-type': 'v9', 'e-type': 'v4', 'm-type': 'v7', 'pa-type': 'v2', 'pb-type': 'v3' };
+const ASSET_VERSION = { 'g-type': 'v9', 'e-type': 'v5', 'm-type': 'v7', 'pa-type': 'v2', 'pb-type': 'v3' };
 const BASE = `${ASSET_ROOT}/${TYPE}/${ASSET_VERSION[TYPE] || 'v2'}/`;
 const TYPE_LABEL = TYPE.replace(/-type$/i, '').toUpperCase() + '-Type';
 document.title = `TIMOR CREST · ${TYPE_LABEL} 3D 둘러보기`;
@@ -148,7 +148,18 @@ const GLOSS_FLOORS = {
   MAT_G_MARBLE_FLOOR_WHITE: [0.55, 0.06, 1.4], MAT_G_TILE_GREY_FLOOR_1200x600: [0.32, 0.05, 2.4],
   MAT_M_TILE_DARK_GREY: [0.35, 0.05, 2.2], MAT_M_TERRACE_TILE: [0.28, 0.05, 2.6], ...(data.floors || {})
 };
+// framed paintings: full-resolution image (second UV set) lit by the baked lightmap of a plain canvas
+// (the canvas is baked as a flat 0.8 grey, hence the 1.25 gain)
+const ART = data.art || {};
+function makeArt(file, baked) {
+  const t = new THREE.TextureLoader(manager).load(url(file));
+  t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.channel = 1;
+  t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const m = new THREE.MeshBasicMaterial({ map: t, lightMap: baked, lightMapIntensity: data.artGain ?? 1.25 });
+  m.userData.art = true; return m;
+}
 function makeMat(name, baked) {
+  if (ART[name]) return makeArt(ART[name], baked);
   const key = MATCLS[name] || DECAL[name] || GLOSS_FLOORS[name] ? name : name.replace(/\.\d{3}$/, '');
   if (planar && GLOSS_FLOORS[key]) { const m = decal(new THREE.MeshBasicMaterial({ map: baked }), key); planar.apply(m, ...GLOSS_FLOORS[key]); m.userData.planar = true; return m; }
   const c = CLS[MATCLS[key]];
@@ -398,7 +409,7 @@ data.options.forEach(op => {
         const ms = groupMats[group]; if (!ms) continue;
         const t = variantCache[url] || (variantCache[url] = await loadTex(url));
         for (const m of ms) {
-          if (m.isMeshStandardMaterial) m.emissiveMap = t; else m.map = t;
+          if (m.userData.art) m.lightMap = t; else if (m.isMeshStandardMaterial) m.emissiveMap = t; else m.map = t;
           if (c.rough !== undefined && m.isMeshStandardMaterial) m.roughness = c.rough;
           m.needsUpdate = true;
         }

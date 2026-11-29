@@ -19,6 +19,9 @@ for (const [id, text] of [['brandType', `${TYPE_LABEL} · 3D 둘러보기`], ['s
 const url = (p) => (/^https?:/.test(p) ? p : BASE + p);
 
 const isTouch = matchMedia('(pointer:coarse)').matches;
+// phones / small screens: lower GPU + wasm memory peaks (big lightmaps capped to 2048, one KTX2 transcode at a time,
+// paintings at 512 px). Android Chrome could stall on "loading" when several 4096 atlases were transcoded at once.
+const LOW_MEM = isTouch || Math.min(screen.width, screen.height) < 820;
 if (isTouch) {
   document.body.classList.add('touch');
   document.getElementById('keys').innerHTML = '<span><kbd>화면 왼쪽 드래그</kbd></span><span>이동</span><span><kbd>화면 오른쪽 드래그</kbd></span><span>시점 회전</span>';
@@ -52,6 +55,10 @@ function resize() {
   camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize); resize();
+canvas.addEventListener('webglcontextlost', e => {
+  e.preventDefault();
+  const p = document.getElementById('pct'); if (p) p.textContent = '기기 그래픽 메모리가 부족합니다. 다른 앱을 닫고 새로고침해 주세요.';
+}, false);
 
 /* ---------- loading ---------- */
 const manager = new THREE.LoadingManager();
@@ -62,6 +69,7 @@ manager.onProgress = (_, done, total) => {
 };
 const ktx2 = new KTX2Loader(manager)
   .setTranscoderPath(`https://cdn.jsdelivr.net/npm/three@0.${THREE.REVISION}.0/examples/jsm/libs/basis/`)
+  .setWorkerLimit(LOW_MEM ? 1 : 4)
   .detectSupport(renderer);
 const gltf = new GLTFLoader(manager).setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
 const texLoader = new THREE.TextureLoader(manager);
@@ -71,6 +79,10 @@ function finishTex(t) {
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   if (t.isCompressedTexture) {
+    if (LOW_MEM && t.mipmaps && t.mipmaps.length > 1 && t.mipmaps[0].width > 2048) {
+      while (t.mipmaps.length > 1 && t.mipmaps[0].width > 2048) t.mipmaps.shift();   // keep the 2048 level down
+      t.image = { width: t.mipmaps[0].width, height: t.mipmaps[0].height, depth: 1 };
+    }
     t.minFilter = t.mipmaps && t.mipmaps.length > 1 ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
   } else {
     t.flipY = false; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
@@ -152,7 +164,13 @@ const GLOSS_FLOORS = {
 // (the canvas is baked as a flat 0.8 grey, hence the 1.25 gain)
 const ART = data.art || {};
 function makeArt(file, baked) {
-  const t = new THREE.TextureLoader(manager).load(url(file));
+  const t = new THREE.TextureLoader(manager).load(url(file), tex => {
+    const im = tex.image, s = LOW_MEM ? 512 / Math.max(im.width, im.height) : 1;
+    if (s < 1) {   // phones: downscale before the first upload
+      const c = document.createElement('canvas'); c.width = Math.round(im.width * s); c.height = Math.round(im.height * s);
+      c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); tex.image = c; tex.needsUpdate = true;
+    }
+  });
   t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.channel = 1;
   t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const m = new THREE.MeshBasicMaterial({ map: t, lightMap: baked, lightMapIntensity: data.artGain ?? 1.25 });
@@ -252,7 +270,8 @@ if (data.pano) loadTex(data.pano).then(t => {
   scene.background = t; scene.backgroundRotation.set(0, data.panoYaw || 0, 0);
 });
 
-await Promise.all(jobs);
+// one failing group must not leave the tour stuck on the loading screen
+(await Promise.allSettled(jobs)).forEach((r, i) => { if (r.status === 'rejected') console.error('[tour] group failed:', data.groups[i].name, r.reason); });
 if (planar) planar.hide(planarMeshes);
 pct.textContent = '준비 완료'; bar.style.width = '100%'; go.classList.add('ready');
 

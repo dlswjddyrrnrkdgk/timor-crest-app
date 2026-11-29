@@ -9,7 +9,7 @@ import { hdrProbe, createPost, createPlanar } from './look.js';
 const TYPE = (location.pathname.match(/\/tour\/([\w-]+)/) || [null, 'e-type'])[1];
 const ASSET_ROOT = (import.meta.env.VITE_TOUR_ASSET_BASE || '/tour-assets').replace(/\/$/, '');
 // Assets are cached as immutable, so every asset update must ship under a new version folder.
-const ASSET_VERSION = { 'g-type': 'v10', 'e-type': 'v7', 'm-type': 'v7', 'pa-type': 'v2', 'pb-type': 'v3' };
+const ASSET_VERSION = { 'g-type': 'v10', 'e-type': 'v7', 'm-type': 'v8', 'pa-type': 'v2', 'pb-type': 'v3' };
 const BASE = `${ASSET_ROOT}/${TYPE}/${ASSET_VERSION[TYPE] || 'v2'}/`;
 const TYPE_LABEL = TYPE.replace(/-type$/i, '').toUpperCase() + '-Type';
 document.title = `TIMOR CREST · ${TYPE_LABEL} 3D 둘러보기`;
@@ -156,6 +156,8 @@ function makeArt(file, baked) {
   t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.channel = 1;
   t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const m = new THREE.MeshBasicMaterial({ map: t, lightMap: baked, lightMapIntensity: data.artGain ?? 1.25 });
+  // canvases often sit flush with a frame's backing board: always win that depth fight (like decal level 2)
+  m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -8;
   m.userData.art = true; return m;
 }
 function makeMat(name, baked) {

@@ -28,3 +28,15 @@ Cropped from the same seven public-domain Wikimedia Commons images listed above:
 | g05_starry.jpg | Van Gogh, *The Starry Night* | Bedroom 2 |
 | g06–g09_renoir.jpg | Renoir, *Luncheon of the Boating Party* (four details) | Bedroom 2 photo wall |
 | g10/g11_almond.jpg | Van Gogh, *Almond Blossom* (left/right halves) | Bedroom 3 |
+
+## Paintings (M-type, `public/tour-assets/m-type/v8/art/`)
+
+Cropped from the same seven public-domain images:
+
+| File | Source | Frame |
+|---|---|---|
+| m00_sunflowers.jpg | Van Gogh, *Sunflowers* | Living room (left) |
+| m01_milkmaid.jpg | Vermeer, *The Milkmaid* | Living room (right) |
+| m02_almond.jpg | Van Gogh, *Almond Blossom* (panoramic crop) | Master bedroom |
+| m03_starry.jpg | Van Gogh, *The Starry Night* | Bedroom 2 |
+| m04_renoir.jpg | Renoir, *Luncheon of the Boating Party* | Bedroom 3 |

@@ -29,7 +29,7 @@ Cropped from the same seven public-domain Wikimedia Commons images listed above:
 | g06–g09_renoir.jpg | Renoir, *Luncheon of the Boating Party* (four details) | Bedroom 2 photo wall |
 | g10/g11_almond.jpg | Van Gogh, *Almond Blossom* (left/right halves) | Bedroom 3 |
 
-## Paintings (M-type, `public/tour-assets/m-type/v8/art/`)
+## Paintings (M-type, `public/tour-assets/m-type/v9/art/`)
 
 Cropped from the same seven public-domain images:
 

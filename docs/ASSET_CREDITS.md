@@ -14,7 +14,7 @@ All are public-domain works. The images come from Wikimedia Commons ("Public dom
 | almond.jpg | Vincent van Gogh, *Almond Blossom* (1890) | Vincent van Gogh - Almond blossom - Google Art Project.jpg |
 | pearl.jpg | Johannes Vermeer, *Girl with a Pearl Earring* (c. 1665) | 1665 Girl with a Pearl Earring.jpg |
 
-## Paintings (G-type, `public/tour-assets/g-type/v11/art/`)
+## Paintings (G-type, `public/tour-assets/g-type/v12/art/`)
 
 Cropped from the same seven public-domain Wikimedia Commons images listed above:
 
@@ -29,7 +29,7 @@ Cropped from the same seven public-domain Wikimedia Commons images listed above:
 | g06–g09_renoir.jpg | Renoir, *Luncheon of the Boating Party* (four details) | Bedroom 2 photo wall |
 | g10/g11_almond.jpg | Van Gogh, *Almond Blossom* (left/right halves) | Bedroom 3 |
 
-## Paintings (M-type, `public/tour-assets/m-type/v9/art/`)
+## Paintings (M-type, `public/tour-assets/m-type/v10/art/`)
 
 Cropped from the same seven public-domain images:
 

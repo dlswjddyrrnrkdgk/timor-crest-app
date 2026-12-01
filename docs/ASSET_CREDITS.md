@@ -40,3 +40,36 @@ Cropped from the same seven public-domain images:
 | m02_almond.jpg | Van Gogh, *Almond Blossom* (panoramic crop) | Master bedroom |
 | m03_starry.jpg | Van Gogh, *The Starry Night* | Bedroom 2 |
 | m04_renoir.jpg | Renoir, *Luncheon of the Boating Party* | Bedroom 3 |
+
+## Paintings (Penthouse A, `public/tour-assets/pa-type/v3/art/`)
+
+Cropped from the same seven public-domain images:
+
+| File | Source | Frame |
+|---|---|---|
+| pa00_starry.jpg | Van Gogh, *The Starry Night* | Corridor |
+| pa01_renoir.jpg | Renoir, *Luncheon of the Boating Party* | Corridor |
+| pa02_sunflowers.jpg | Van Gogh, *Sunflowers* | Entrance |
+| pa03_pearl.jpg | Vermeer, *Girl with a Pearl Earring* | Entrance |
+| pa04_milkmaid.jpg | Vermeer, *The Milkmaid* | Kitchen / dining |
+| pa05_almond.jpg | Van Gogh, *Almond Blossom* | Master bedroom |
+| pa06_parasol.jpg | Monet, *Woman with a Parasol* | Powder room |
+| pa07_renoir.jpg, pa08_almond.jpg | Renoir / Van Gogh (details) | Bedroom 2 |
+| pa09_starry.jpg, pa10_sunflowers.jpg | Van Gogh (details) | Bedroom 3 |
+| pa11_renoir.jpg, pa12_parasol.jpg | Renoir / Monet (details) | Bedroom 4 |
+
+## Paintings (Penthouse B, `public/tour-assets/pb-type/v4/art/`)
+
+Cropped from the same seven public-domain images:
+
+| File | Source | Frame |
+|---|---|---|
+| pb00_starry.jpg | Van Gogh, *The Starry Night* | Corridor |
+| pb01_renoir.jpg | Renoir, *Luncheon of the Boating Party* | Corridor |
+| pb02_sunflowers.jpg | Van Gogh, *Sunflowers* | Entrance |
+| pb03_almond.jpg | Van Gogh, *Almond Blossom* | Entrance |
+| pb04_milkmaid.jpg | Vermeer, *The Milkmaid* | Master bedroom |
+| pb05_parasol.jpg | Monet, *Woman with a Parasol* | Powder room |
+| pb06_renoir.jpg, pb07_almond.jpg | Renoir / Van Gogh (details) | Bedroom 2 |
+| pb08_starry.jpg, pb09_sunflowers.jpg | Van Gogh (details) | Bedroom 3 |
+| pb10_renoir.jpg, pb11_parasol.jpg | Renoir / Monet (details) | Bedroom 4 |

@@ -14,7 +14,7 @@ All are public-domain works. The images come from Wikimedia Commons ("Public dom
 | almond.jpg | Vincent van Gogh, *Almond Blossom* (1890) | Vincent van Gogh - Almond blossom - Google Art Project.jpg |
 | pearl.jpg | Johannes Vermeer, *Girl with a Pearl Earring* (c. 1665) | 1665 Girl with a Pearl Earring.jpg |
 
-## Paintings (G-type, `public/tour-assets/g-type/v10/art/`)
+## Paintings (G-type, `public/tour-assets/g-type/v11/art/`)
 
 Cropped from the same seven public-domain Wikimedia Commons images listed above:
 

@@ -9,7 +9,7 @@ import { hdrProbe, createPost, createPlanar } from './look.js';
 const TYPE = (location.pathname.match(/\/tour\/([\w-]+)/) || [null, 'e-type'])[1];
 const ASSET_ROOT = (import.meta.env.VITE_TOUR_ASSET_BASE || '/tour-assets').replace(/\/$/, '');
 // Assets are cached as immutable, so every asset update must ship under a new version folder.
-const ASSET_VERSION = { 'g-type': 'v12', 'e-type': 'v7', 'm-type': 'v11', 'pa-type': 'v5', 'pb-type': 'v6' };
+const ASSET_VERSION = { 'g-type': 'v12', 'e-type': 'v7', 'm-type': 'v11', 'pa-type': 'v6', 'pb-type': 'v7' };
 const BASE = `${ASSET_ROOT}/${TYPE}/${ASSET_VERSION[TYPE] || 'v2'}/`;
 const TYPE_LABEL = TYPE.replace(/-type$/i, '').toUpperCase() + '-Type';
 document.title = `TIMOR CREST · ${TYPE_LABEL} 3D 둘러보기`;
@@ -110,7 +110,9 @@ const CLS = {
   // mirrors: pure reflection of the room probe (a baked mirror is only a flat stand-in colour and reads as a hole)
   mirror: { metal: 1, color: 0xf2f4f4, r: 0.02, env: 1.0, emis: 0 },
   // softer gold for thin frames/hardware: a very glossy thin metal edge sparkles while the camera moves
-  brass_soft: { metal: 1, color: 0xd5ab6c, r: 0.42, env: 0.75, emis: 0.45 }
+  brass_soft: { metal: 1, color: 0xd5ab6c, r: 0.42, env: 0.75, emis: 0.45 },
+  // the same for thin dark-metal chair legs (dense dining chairs): sharp highlights shimmer while turning
+  darkmetal_soft: { metal: 1, color: 0x5a4c40, r: 0.46, env: 0.8, emis: 0.55 }
 };
 const MATCLS = {};
 const put = (c, names) => names.forEach(n => MATCLS[n] = c);
@@ -249,19 +251,20 @@ const probeCache = {};
 let currentProbe = null;
 const ENV_ROT = new THREE.Euler(0, data.panoYaw || 0, 0);
 function probeFor(roomId) { return (data.probes || []).find(p => p.rooms.includes(roomId)); }
-function setProbe(p) {
-  if (!p || currentProbe === p.id) return;
+function setProbe(p, done) {   // done: optional callback once the probe is applied (or failed to load)
+  if (!p || currentProbe === p.id) { done?.(); return; }
   currentProbe = p.id;
   const apply = env => {
-    if (currentProbe !== p.id) return;
+    if (currentProbe !== p.id) return done?.();
     probe.min.value.fromArray(p.min); probe.max.value.fromArray(p.max); probe.pos.value.fromArray(p.p);
     for (const m of reflective) { m.envMap = env; m.envMapRotation.copy(ENV_ROT); m.needsUpdate = !m.userData.hadEnv; m.userData.hadEnv = true; }
+    done?.();
   };
   if (probeCache[p.id]) return apply(probeCache[p.id]);
   probeLoader.load(url(p.url), t => {
     const env = hdrProbe(renderer, pmrem, t, data.probeGain ?? 5.0); t.dispose();
     probeCache[p.id] = env; apply(env);
-  });
+  }, undefined, () => done?.());
 }
 
 if (data.pano) loadTex(data.pano).then(t => {
@@ -273,7 +276,7 @@ if (data.pano) loadTex(data.pano).then(t => {
 // one failing group must not leave the tour stuck on the loading screen
 (await Promise.allSettled(jobs)).forEach((r, i) => { if (r.status === 'rejected') console.error('[tour] group failed:', data.groups[i].name, r.reason); });
 if (planar) planar.hide(planarMeshes);
-pct.textContent = '준비 완료'; bar.style.width = '100%'; go.classList.add('ready');
+// (the start button is enabled after the warm-up at the end of this file)
 
 /* ---------- collision ---------- */
 const BLOCK = data.boxes.filter(b => b.k === 'block');
@@ -518,7 +521,8 @@ const clock = new THREE.Clock();
 const fwd = new THREE.Vector3(), right = new THREE.Vector3();
 let bob = 0;
 renderer.setAnimationLoop(() => {
-  const dt = Math.min(clock.getDelta(), 0.1);
+  const raw = clock.getDelta(), dt = Math.min(raw, 0.1);
+  if (started) adaptRes(raw);
   if (flyTo) {
     flyTo.t = Math.min(1, flyTo.t + dt / 0.9);
     const k = flyTo.t < .5 ? 2 * flyTo.t * flyTo.t : 1 - Math.pow(-2 * flyTo.t + 2, 2) / 2;
@@ -548,3 +552,37 @@ renderer.setAnimationLoop(() => {
   if (planar) planar.update(scene, camera);
   if (post) post.render(scene, camera); else renderer.render(scene, camera);
 });
+
+
+/* ---------- adaptive resolution ---------- */
+// Keeps turning smooth on slower GPUs: while frames run long, render at a lower pixel ratio (the post pass and
+// its MSAA target follow it); after a few seconds of clear headroom, step back up. At most one step per second.
+const PR_MAX = renderer.getPixelRatio(), PR_MIN = Math.min(PR_MAX, isTouch ? 0.75 : 1);
+let prFrames = 0, prSlow = 0, prFast = 0, prCalm = 0;
+function adaptRes(raw) {
+  if (raw > 0.25) return;                      // tab switch or a one-off stall, not steady load
+  prFrames++;
+  if (raw > 1 / 40) prSlow++; else if (raw < 1 / 55) prFast++;
+  if (prFrames < 60) return;
+  const pr = renderer.getPixelRatio(); let next = pr;
+  prCalm = prFast > 56 ? prCalm + 1 : 0;
+  if (prSlow > 30) next = Math.max(PR_MIN, pr - 0.25);
+  else if (prCalm >= 3) next = Math.min(PR_MAX, pr + 0.25);
+  if (next !== pr) { renderer.setPixelRatio(next); resize(); prCalm = 0; }
+  prFrames = prSlow = prFast = 0;
+}
+
+/* ---------- warm-up ---------- */
+// three.js uploads a mesh or texture and compiles its shader the first time it comes into view, so the first look
+// in a new direction used to stall. Do all of it now, behind the loading screen, with the entrance probe already
+// applied (a reflective material's shader changes once it gets an environment map).
+await new Promise(res => { setTimeout(res, 8000); setProbe(probeFor(roomId()), res); });
+{
+  const culled = [];
+  scene.traverse(o => { if (o.isMesh && o.frustumCulled) { o.frustumCulled = false; culled.push(o); } });
+  camera.position.copy(player); camera.rotation.set(pitch, yaw, 0); camera.updateMatrixWorld();
+  if (planar) planar.update(scene, camera);
+  if (post) post.render(scene, camera); else renderer.render(scene, camera);
+  for (const o of culled) o.frustumCulled = true;
+}
+pct.textContent = '준비 완료'; bar.style.width = '100%'; go.classList.add('ready');

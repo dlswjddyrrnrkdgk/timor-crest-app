@@ -41,7 +41,7 @@ Cropped from the same seven public-domain images:
 | m03_starry.jpg | Van Gogh, *The Starry Night* | Bedroom 2 |
 | m04_renoir.jpg | Renoir, *Luncheon of the Boating Party* | Bedroom 3 |
 
-## Paintings (Penthouse A, `public/tour-assets/pa-type/v4/art/`)
+## Paintings (Penthouse A, `public/tour-assets/pa-type/v5/art/`)
 
 Cropped from the same seven public-domain images:
 
@@ -58,7 +58,7 @@ Cropped from the same seven public-domain images:
 | pa09_starry.jpg, pa10_sunflowers.jpg | Van Gogh (details) | Bedroom 3 |
 | pa11_renoir.jpg, pa12_parasol.jpg | Renoir / Monet (details) | Bedroom 4 |
 
-## Paintings (Penthouse B, `public/tour-assets/pb-type/v5/art/`)
+## Paintings (Penthouse B, `public/tour-assets/pb-type/v6/art/`)
 
 Cropped from the same seven public-domain images:
 

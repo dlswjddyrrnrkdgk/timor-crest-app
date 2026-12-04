@@ -9,7 +9,7 @@ import { hdrProbe, createPost, createPlanar } from './look.js';
 const TYPE = (location.pathname.match(/\/tour\/([\w-]+)/) || [null, 'e-type'])[1];
 const ASSET_ROOT = (import.meta.env.VITE_TOUR_ASSET_BASE || '/tour-assets').replace(/\/$/, '');
 // Assets are cached as immutable, so every asset update must ship under a new version folder.
-const ASSET_VERSION = { 'g-type': 'v12', 'e-type': 'v7', 'm-type': 'v11', 'pa-type': 'v6', 'pb-type': 'v7' };
+const ASSET_VERSION = { 'g-type': 'v13', 'e-type': 'v8', 'm-type': 'v12', 'pa-type': 'v7', 'pb-type': 'v8' };
 const BASE = `${ASSET_ROOT}/${TYPE}/${ASSET_VERSION[TYPE] || 'v2'}/`;
 const TYPE_LABEL = TYPE.replace(/-type$/i, '').toUpperCase() + '-Type';
 document.title = `TIMOR CREST · ${TYPE_LABEL} 3D 둘러보기`;
@@ -142,7 +142,10 @@ vec3 tcBoxProject(vec3 r) {
   vec3 a = (uBoxMax - vTcWP) / r; vec3 b = (uBoxMin - vTcWP) / r; vec3 f = max(a, b);
   float d = min(min(f.x, f.y), f.z);
   return normalize(vTcWP + r * d - uProbePos);
-}`).replace('#include <envmap_physical_pars_fragment>', BOX_CHUNK);
+}`).replace('#include <envmap_physical_pars_fragment>', BOX_CHUNK)
+      // specular anti-aliasing: three widens the highlight by the screen-space normal change (geometryRoughness);
+      // doubling it calms the sparkle on dense, curved furniture while the camera moves
+      .replace('material.roughness += geometryRoughness;', 'material.roughness += 2.0 * geometryRoughness;');
   };
   mat.customProgramCacheKey = () => 'tcbox';
 }
@@ -194,6 +197,7 @@ function makeMat(name, baked) {
 }
 
 const planarMeshes = [];
+const groupRoots = {};   // group name -> glTF scene root (for per-room visibility)
 const jobs = data.groups.map(async g => {
   const [glb, tex] = await Promise.all([loadGLB(g.glb), g.tex ? loadTex(g.tex) : null]);
   const mats = groupMats[g.name] = [];
@@ -241,6 +245,7 @@ const jobs = data.groups.map(async g => {
     o.matrixAutoUpdate = false; o.updateMatrix();
   });
   for (const [o, r] of extra) { r.matrix.copy(o.matrix); o.parent.add(r); }
+  groupRoots[g.name] = glb.scene;
   scene.add(glb.scene);
 });
 
@@ -511,6 +516,31 @@ function roomId() {
   for (const r of data.rooms) if (player.x >= r.r[0] && player.x <= r.r[2] && player.z >= r.r[1] && player.z <= r.r[3]) return r.id;
   return null;
 }
+/* ---------- per-room visibility ---------- */
+// scene.json "vis": room id -> the web groups that can be seen from anywhere inside that room (ray-cast offline
+// from a grid of eye positions, looking through glass and mirrors). The rest is skipped, so a bedroom no longer
+// draws the whole apartment behind its walls. Groups missing from "visGroups" (glass, curtains, plants) are always
+// drawn; outside every room (doorways) and while flying between views, everything is drawn.
+const VIS = data.vis || null, VIS_GROUPS = new Set(data.visGroups || []);
+let visKey;
+// the floor reflection only needs what is close: the groups that fill a real share of the view from this room
+const VIS_NEAR = data.visNear || null;
+function planarUpdate(rid) {
+  const near = VIS_NEAR && rid && !flyTo && VIS_NEAR[rid];
+  const off = [];
+  if (near) for (const [name, root] of Object.entries(groupRoots)) if (VIS_GROUPS.has(name) && root.visible && !near.includes(name)) { root.visible = false; off.push(root); }
+  planar.update(scene, camera);
+  for (const r of off) r.visible = true;
+}
+function applyVis(rid) {
+  if (!VIS) return;
+  const list = rid && !flyTo ? VIS[rid] : null;
+  const key = list ? rid : '*';
+  if (key === visKey) return;
+  visKey = key;
+  const on = list ? new Set(list) : null;
+  for (const [name, root] of Object.entries(groupRoots)) if (VIS_GROUPS.has(name)) root.visible = !on || on.has(name);
+}
 function roomName() {
   for (const r of data.rooms) if (player.x >= r.r[0] && player.x <= r.r[2] && player.z >= r.r[1] && player.z <= r.r[3]) return r.label;
   return '';
@@ -548,8 +578,9 @@ renderer.setAnimationLoop(() => {
   camera.rotation.set(pitch, yaw, 0);
   const rn = roomName(); if (rn !== lastRoom) { lastRoom = rn; roomEl.textContent = rn || TYPE_LABEL; }
   const rid = roomId(); if (rid) setProbe(probeFor(rid));
+  applyVis(rid);
   drawMap();
-  if (planar) planar.update(scene, camera);
+  if (planar) planarUpdate(rid);
   if (post) post.render(scene, camera); else renderer.render(scene, camera);
 });
 

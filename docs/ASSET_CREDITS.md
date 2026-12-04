@@ -1,6 +1,6 @@
 # Third-party assets used in the 3D tours
 
-## Paintings (E-type, `public/tour-assets/e-type/v7/art/`)
+## Paintings (E-type, `public/tour-assets/e-type/v8/art/`)
 
 All are public-domain works. The images come from Wikimedia Commons ("Public domain" licence on each file page) and are cropped to each frame's aspect ratio.
 
@@ -14,7 +14,7 @@ All are public-domain works. The images come from Wikimedia Commons ("Public dom
 | almond.jpg | Vincent van Gogh, *Almond Blossom* (1890) | Vincent van Gogh - Almond blossom - Google Art Project.jpg |
 | pearl.jpg | Johannes Vermeer, *Girl with a Pearl Earring* (c. 1665) | 1665 Girl with a Pearl Earring.jpg |
 
-## Paintings (G-type, `public/tour-assets/g-type/v12/art/`)
+## Paintings (G-type, `public/tour-assets/g-type/v13/art/`)
 
 Cropped from the same seven public-domain Wikimedia Commons images listed above:
 
@@ -29,7 +29,7 @@ Cropped from the same seven public-domain Wikimedia Commons images listed above:
 | g06–g09_renoir.jpg | Renoir, *Luncheon of the Boating Party* (four details) | Bedroom 2 photo wall |
 | g10/g11_almond.jpg | Van Gogh, *Almond Blossom* (left/right halves) | Bedroom 3 |
 
-## Paintings (M-type, `public/tour-assets/m-type/v11/art/`)
+## Paintings (M-type, `public/tour-assets/m-type/v12/art/`)
 
 Cropped from the same seven public-domain images:
 
@@ -41,7 +41,7 @@ Cropped from the same seven public-domain images:
 | m03_starry.jpg | Van Gogh, *The Starry Night* | Bedroom 2 |
 | m04_renoir.jpg | Renoir, *Luncheon of the Boating Party* | Bedroom 3 |
 
-## Paintings (Penthouse A, `public/tour-assets/pa-type/v6/art/`)
+## Paintings (Penthouse A, `public/tour-assets/pa-type/v7/art/`)
 
 Cropped from the same seven public-domain images:
 
@@ -58,7 +58,7 @@ Cropped from the same seven public-domain images:
 | pa09_starry.jpg, pa10_sunflowers.jpg | Van Gogh (details) | Bedroom 3 |
 | pa11_renoir.jpg, pa12_parasol.jpg | Renoir / Monet (details) | Bedroom 4 |
 
-## Paintings (Penthouse B, `public/tour-assets/pb-type/v7/art/`)
+## Paintings (Penthouse B, `public/tour-assets/pb-type/v8/art/`)
 
 Cropped from the same seven public-domain images:
 

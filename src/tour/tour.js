@@ -4,6 +4,7 @@ import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import './tour.css';
 import { hdrProbe, createPost, createPlanar, createProbeBlend } from './look.js';
+import { ZFIX } from './zfix.js';
 
 /* ---------- where the 3D assets live (Cloudflare R2 in production) ---------- */
 const TYPE = (location.pathname.match(/\/tour\/([\w-]+)/) || [null, 'e-type'])[1];
@@ -150,17 +151,25 @@ vec3 tcBoxProject(vec3 r) {
   mat.customProgramCacheKey = () => 'tcbox';
 }
 const reflective = [];   // materials that receive the current room probe
-// Surfaces mounted a few mm in front of another (TV glass, pictures, downlight lenses, flush hardware) z-fight
-// on GPUs with low depth precision; a polygon offset (in depth-buffer units, so it scales with the device)
-// keeps the front surface in front. Level 2 sits above level 1 (e.g. a picture on its frame on wall panelling).
-// Wall finishes laid exactly on the painted wall (marble and concrete cladding in the penthouse bathrooms, powder
-// room and maid's room), and door casings and LED strips flush with a wall, share its plane: without an order the
-// two surfaces fight pixel by pixel, which reads as a dotted pattern that flickers while walking. Cladding sits just
-// above paint, casings and LED strips above cladding; the scene's own table (art, mirrors, TVs) still wins.
-const DECAL = { MAT_M_MARBLE_WALL_WHITE: 0.5, MAT_M_CONCRETE_GREY: 0.5, MAT_G_DOOR_ESPRESSO: 1, MAT_G_LED_WARM: 1, ...(data.decal || {}) };
+// Depth order for surfaces that share a plane. Without it two coincident surfaces fight pixel by pixel on the GPU,
+// which reads as dotted, striped or black flickering patches that move while walking.
+//  - ZFIX (generated per unit and asset version): parts that sit exactly on another (baseboards on walls, cladding
+//    on paint, cabinets on plinth gaps...) get the step the scan found; the hidden side was baked dark.
+//  - DECAL (scene.json): things mounted on a surface on purpose (TV glass, pictures, mirrors, downlight lenses,
+//    flush hardware) stay above every ZFIX step; level 2 sits above level 1 (a picture on its frame).
+// One step is a quarter of the depth slope plus one depth-buffer unit, so it scales with the device's precision.
+// ?zf=0 turns the generated order off, for comparison
+const ZF = (new URLSearchParams(location.search).get('zf') !== '0' && ZFIX[`${TYPE}@${ASSET_VERSION[TYPE]}`]) || { levels: {}, front: {} };
+const zfLevel = k => ZF.levels[k] || 0;
+const ZF_TOP = Math.max(2, ...Object.values(ZF.levels), ...Object.keys(ZF.front).map(k => zfLevel(k) + 1));
+function depthStep(m, steps) {
+  m.polygonOffset = steps > 0; m.polygonOffsetFactor = -0.25 * steps; m.polygonOffsetUnits = -steps;
+  return m;
+}
+const DECAL = data.decal || {};
 function decal(m, key) {
   const lv = DECAL[key];
-  if (lv) { m.polygonOffset = true; m.polygonOffsetFactor = -lv; m.polygonOffsetUnits = -4 * lv; }
+  if (lv) { depthStep(m, ZF_TOP + 2 * lv); m.userData.decal = true; }
   return m;
 }
 // floors that get a planar reflection on desktop: [strength, f0, blur (mip levels)]
@@ -184,7 +193,7 @@ function makeArt(file, baked) {
   t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const m = new THREE.MeshBasicMaterial({ map: t, lightMap: baked, lightMapIntensity: data.artGain ?? 1.25 });
   // canvases often sit flush with a frame's backing board: always win that depth fight (like decal level 2)
-  m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -8;
+  depthStep(m, ZF_TOP + 4);
   m.userData.art = true; return m;
 }
 function makeMat(name, baked) {
@@ -200,6 +209,16 @@ function makeMat(name, baked) {
   m.userData.cls = MATCLS[key]; boxProject(m); reflective.push(m); return m;
 }
 
+// part geometry split in two, sharing the vertex data: [the rest, the listed triangles]
+const splitCache = new WeakMap();
+function splitTris(geo, tris) {
+  if (splitCache.has(geo)) return splitCache.get(geo);
+  const idx = geo.index ? geo.index.array : Uint32Array.from({ length: geo.attributes.position.count }, (_, i) => i);
+  const sel = new Set(tris), n = idx.length / 3, back = [], front = [];
+  for (let t = 0; t < n; t++) (sel.has(t) ? front : back).push(idx[t * 3], idx[t * 3 + 1], idx[t * 3 + 2]);
+  const part = list => { const g2 = new THREE.BufferGeometry(); for (const k in geo.attributes) g2.setAttribute(k, geo.attributes[k]); g2.setIndex(list); g2.boundingSphere = geo.boundingSphere; return g2; };
+  const r = [part(back), part(front)]; splitCache.set(geo, r); return r;
+}
 const planarMeshes = [];
 const groupRoots = {};   // group name -> glTF scene root (for per-room visibility)
 const jobs = data.groups.map(async g => {
@@ -233,9 +252,22 @@ const jobs = data.groups.map(async g => {
         const m = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: g.opacity, depthWrite: false, side: THREE.DoubleSide });
         o.material = m; mats.push(m);
       } else {
-        const m = makeMat(o.material?.name || '', tex); o.material = m; mats.push(m);
+        const name = o.material?.name || '';
+        const m = makeMat(name, tex); o.material = m; mats.push(m);
         if (m.userData.planar) planarMeshes.push(o);   // not drawn into their own reflection (feedback loop)
         if (m.isMeshStandardMaterial) o.geometry.computeVertexNormals();
+        const a = glb.parser.associations.get(o), zk = a && `${g.name}/${a.meshes}#${a.primitives}`;
+        if (zk && !m.userData.decal && !m.userData.art) {
+          if (zfLevel(zk)) depthStep(m, zfLevel(zk));
+          const fr = ZF.front[zk];
+          if (fr) {   // lit copies of doubled faces: own mesh, one step in front of the rest of the part
+            const [back, front] = splitTris(o.geometry, fr);
+            o.geometry = back;
+            const mf = depthStep(makeMat(name, tex), zfLevel(zk) + 1); mats.push(mf);
+            const f = new THREE.Mesh(front, mf); f.matrixAutoUpdate = false; extra.push([o, f]);
+            if (mf.userData.planar) planarMeshes.push(f);
+          }
+        }
       }
     } else if (g.kind === 'glass') {
       o.material = glassMat; o.renderOrder = 2;

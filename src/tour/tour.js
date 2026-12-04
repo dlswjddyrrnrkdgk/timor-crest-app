@@ -153,7 +153,11 @@ const reflective = [];   // materials that receive the current room probe
 // Surfaces mounted a few mm in front of another (TV glass, pictures, downlight lenses, flush hardware) z-fight
 // on GPUs with low depth precision; a polygon offset (in depth-buffer units, so it scales with the device)
 // keeps the front surface in front. Level 2 sits above level 1 (e.g. a picture on its frame on wall panelling).
-const DECAL = data.decal || {};
+// Wall finishes laid exactly on the painted wall (marble and concrete cladding in the penthouse bathrooms, powder
+// room and maid's room), and door casings and LED strips flush with a wall, share its plane: without an order the
+// two surfaces fight pixel by pixel, which reads as a dotted pattern that flickers while walking. Cladding sits just
+// above paint, casings and LED strips above cladding; the scene's own table (art, mirrors, TVs) still wins.
+const DECAL = { MAT_M_MARBLE_WALL_WHITE: 0.5, MAT_M_CONCRETE_GREY: 0.5, MAT_G_DOOR_ESPRESSO: 1, MAT_G_LED_WARM: 1, ...(data.decal || {}) };
 function decal(m, key) {
   const lv = DECAL[key];
   if (lv) { m.polygonOffset = true; m.polygonOffsetFactor = -lv; m.polygonOffsetUnits = -4 * lv; }

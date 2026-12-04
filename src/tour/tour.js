@@ -3,14 +3,26 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import './tour.css';
+import { hdrProbe, createPost, createPlanar, createProbeBlend } from './look.js';
+import { ZFIX } from './zfix.js';
 
 /* ---------- where the 3D assets live (Cloudflare R2 in production) ---------- */
 const TYPE = (location.pathname.match(/\/tour\/([\w-]+)/) || [null, 'e-type'])[1];
 const ASSET_ROOT = (import.meta.env.VITE_TOUR_ASSET_BASE || '/tour-assets').replace(/\/$/, '');
-const BASE = `${ASSET_ROOT}/${TYPE}/v2/`;
+// Assets are cached as immutable, so every asset update must ship under a new version folder.
+const ASSET_VERSION = { 'g-type': 'v13', 'e-type': 'v8', 'm-type': 'v12', 'pa-type': 'v7', 'pb-type': 'v8' };
+const BASE = `${ASSET_ROOT}/${TYPE}/${ASSET_VERSION[TYPE] || 'v2'}/`;
+const TYPE_LABEL = TYPE.replace(/-type$/i, '').toUpperCase() + '-Type';
+document.title = `TIMOR CREST · ${TYPE_LABEL} 3D 둘러보기`;
+for (const [id, text] of [['brandType', `${TYPE_LABEL} · 3D 둘러보기`], ['startTitle', `${TYPE_LABEL} 세대 둘러보기`]]) {
+  const el = document.getElementById(id); if (el) el.textContent = text;
+}
 const url = (p) => (/^https?:/.test(p) ? p : BASE + p);
 
 const isTouch = matchMedia('(pointer:coarse)').matches;
+// phones / small screens: lower GPU + wasm memory peaks (big lightmaps capped to 2048, one KTX2 transcode at a time,
+// paintings at 512 px). Android Chrome could stall on "loading" when several 4096 atlases were transcoded at once.
+const LOW_MEM = isTouch || Math.min(screen.width, screen.height) < 820;
 if (isTouch) {
   document.body.classList.add('touch');
   document.getElementById('keys').innerHTML = '<span><kbd>화면 왼쪽 드래그</kbd></span><span>이동</span><span><kbd>화면 오른쪽 드래그</kbd></span><span>시점 회전</span>';
@@ -18,7 +30,11 @@ if (isTouch) {
 
 /* ---------- renderer / scene ---------- */
 const canvas = document.getElementById('view');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+// Desktop renders through the "model-house" post pass (MSAA target + bloom + photographic grade, see look.js);
+// phones keep the direct path for frame rate. ?look=0 / ?look=1 forces it off / on for comparison.
+const LOOK_Q = new URLSearchParams(location.search).get('look');
+const POST = LOOK_Q ? LOOK_Q === '1' : !(isTouch || Math.min(screen.width, screen.height) < 820);
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !POST, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, isTouch ? 1.5 : 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NoToneMapping;
@@ -26,17 +42,24 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x9fb4c4);
 // Fixed viewing settings (not adjustable by visitors).
 const FOV = 90;
-const camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 2000);
+const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 2000); // near 0.1: better depth precision on phones (walk radius is 0.17)
 camera.rotation.order = 'YXZ';
 
+const post = POST ? createPost(renderer) : null;
+const planar = POST ? createPlanar(renderer, { height: 0.004 }) : null;
 function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setSize(w, h, false);
+  if (post) { const pr = renderer.getPixelRatio(); post.setSize(Math.round(w * pr), Math.round(h * pr)); planar.setSize(Math.round(w * pr), Math.round(h * pr)); }
   camera.aspect = w / h;
   camera.fov = FOV;
   camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize); resize();
+canvas.addEventListener('webglcontextlost', e => {
+  e.preventDefault();
+  const p = document.getElementById('pct'); if (p) p.textContent = '기기 그래픽 메모리가 부족합니다. 다른 앱을 닫고 새로고침해 주세요.';
+}, false);
 
 /* ---------- loading ---------- */
 const manager = new THREE.LoadingManager();
@@ -47,6 +70,7 @@ manager.onProgress = (_, done, total) => {
 };
 const ktx2 = new KTX2Loader(manager)
   .setTranscoderPath(`https://cdn.jsdelivr.net/npm/three@0.${THREE.REVISION}.0/examples/jsm/libs/basis/`)
+  .setWorkerLimit(LOW_MEM ? 1 : 4)
   .detectSupport(renderer);
 const gltf = new GLTFLoader(manager).setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
 const texLoader = new THREE.TextureLoader(manager);
@@ -56,6 +80,10 @@ function finishTex(t) {
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   if (t.isCompressedTexture) {
+    if (LOW_MEM && t.mipmaps && t.mipmaps.length > 1 && t.mipmaps[0].width > 2048) {
+      while (t.mipmaps.length > 1 && t.mipmaps[0].width > 2048) t.mipmaps.shift();   // keep the 2048 level down
+      t.image = { width: t.mipmaps[0].width, height: t.mipmaps[0].height, depth: 1 };
+    }
     t.minFilter = t.mipmaps && t.mipmaps.length > 1 ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
   } else {
     t.flipY = false; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
@@ -79,7 +107,13 @@ const CLS = {
   polished: { r: 0.12, env: 1.0 }, stone: { r: 0.26, env: 0.9 }, lacquer: { r: 0.30, env: 0.8 },
   wood: { r: 0.42, env: 0.6 }, satin: { r: 0.55, env: 0.45 }, blackglass: { r: 0.03, env: 1.0 },
   steel: { metal: 1, color: 0x9d9a95, r: 0.32, env: 0.85, emis: 0.30 }, bronze: { metal: 1, color: 0x6b5442, r: 0.36, env: 1.0, emis: 0.55 },
-  brass: { metal: 1, color: 0xd9ad6b, r: 0.24, env: 1.0, emis: 0.35 }, darkmetal: { metal: 1, color: 0x5a4c40, r: 0.32, env: 1.0, emis: 0.55 }
+  brass: { metal: 1, color: 0xd9ad6b, r: 0.24, env: 1.0, emis: 0.35 }, darkmetal: { metal: 1, color: 0x5a4c40, r: 0.32, env: 1.0, emis: 0.55 },
+  // mirrors: pure reflection of the room probe (a baked mirror is only a flat stand-in colour and reads as a hole)
+  mirror: { metal: 1, color: 0xf2f4f4, r: 0.02, env: 1.0, emis: 0 },
+  // softer gold for thin frames/hardware: a very glossy thin metal edge sparkles while the camera moves
+  brass_soft: { metal: 1, color: 0xd5ab6c, r: 0.42, env: 0.75, emis: 0.45 },
+  // the same for thin dark-metal chair legs (dense dining chairs): sharp highlights shimmer while turning
+  darkmetal_soft: { metal: 1, color: 0x5a4c40, r: 0.46, env: 0.8, emis: 0.55 }
 };
 const MATCLS = {};
 const put = (c, names) => names.forEach(n => MATCLS[n] = c);
@@ -91,6 +125,8 @@ put('satin', ['MAT_RI_CARCASS_DARK', 'MAT_RI_TRIM_WHITE', 'MAT_DOOR_LIGHT_GREY',
 put('blackglass', ['MAT_RI_APPLIANCE_GLASS', 'MAT_RI_TV_BLACK', 'BlackGlass']);
 put('steel', ['MAT_RI_STEEL_BRUSHED']); put('bronze', ['MAT_RI_BRONZE_DARK']); put('brass', ['MAT_RI_BRASS']);
 put('darkmetal', ['MI_MetalChromeScratched01', 'M_amalfi_darck_menal']);
+// per-unit material classes shipped with the scene (e.g. G-type MAT_G_* names)
+for (const [c, names] of Object.entries(data.matcls || {})) put(c, names);
 
 const probe = { min: { value: new THREE.Vector3(-1e4, -1e4, -1e4) }, max: { value: new THREE.Vector3(1e4, 1e4, 1e4) }, pos: { value: new THREE.Vector3() } };
 const BOX_CHUNK = THREE.ShaderChunk.envmap_physical_pars_fragment.replace(
@@ -107,21 +143,84 @@ vec3 tcBoxProject(vec3 r) {
   vec3 a = (uBoxMax - vTcWP) / r; vec3 b = (uBoxMin - vTcWP) / r; vec3 f = max(a, b);
   float d = min(min(f.x, f.y), f.z);
   return normalize(vTcWP + r * d - uProbePos);
-}`).replace('#include <envmap_physical_pars_fragment>', BOX_CHUNK);
+}`).replace('#include <envmap_physical_pars_fragment>', BOX_CHUNK)
+      // specular anti-aliasing: three widens the highlight by the screen-space normal change (geometryRoughness);
+      // doubling it calms the sparkle on dense, curved furniture while the camera moves
+      .replace('material.roughness += geometryRoughness;', 'material.roughness += 2.0 * geometryRoughness;');
   };
   mat.customProgramCacheKey = () => 'tcbox';
 }
 const reflective = [];   // materials that receive the current room probe
+// Depth order for surfaces that share a plane. Without it two coincident surfaces fight pixel by pixel on the GPU,
+// which reads as dotted, striped or black flickering patches that move while walking.
+//  - ZFIX (generated per unit and asset version): parts that sit exactly on another (baseboards on walls, cladding
+//    on paint, cabinets on plinth gaps...) get the step the scan found; the hidden side was baked dark.
+//  - DECAL (scene.json): things mounted on a surface on purpose (TV glass, pictures, mirrors, downlight lenses,
+//    flush hardware) stay above every ZFIX step; level 2 sits above level 1 (a picture on its frame).
+// One step is a quarter of the depth slope plus one depth-buffer unit, so it scales with the device's precision.
+// ?zf=0 turns the generated order off, for comparison
+const ZF = (new URLSearchParams(location.search).get('zf') !== '0' && ZFIX[`${TYPE}@${ASSET_VERSION[TYPE]}`]) || { levels: {}, front: {} };
+const zfLevel = k => ZF.levels[k] || 0;
+const ZF_TOP = Math.max(2, ...Object.values(ZF.levels), ...Object.keys(ZF.front).map(k => zfLevel(k) + 1));
+function depthStep(m, steps) {
+  m.polygonOffset = steps > 0; m.polygonOffsetFactor = -0.25 * steps; m.polygonOffsetUnits = -steps;
+  return m;
+}
+const DECAL = data.decal || {};
+function decal(m, key) {
+  const lv = DECAL[key];
+  if (lv) { depthStep(m, ZF_TOP + 2 * lv); m.userData.decal = true; }
+  return m;
+}
+// floors that get a planar reflection on desktop: [strength, f0, blur (mip levels)]
+const GLOSS_FLOORS = {
+  MAT_RI_MARBLE_FLOOR: [0.55, 0.06, 1.4], MAT_RI_ENTRY_STONE: [0.5, 0.06, 1.6], MAT_G_MARBLE_FLOOR: [0.55, 0.06, 1.4],
+  MAT_G_MARBLE_FLOOR_WHITE: [0.55, 0.06, 1.4], MAT_G_TILE_GREY_FLOOR_1200x600: [0.32, 0.05, 2.4],
+  MAT_M_TILE_DARK_GREY: [0.35, 0.05, 2.2], MAT_M_TERRACE_TILE: [0.28, 0.05, 2.6], ...(data.floors || {})
+};
+// framed paintings: full-resolution image (second UV set) lit by the baked lightmap of a plain canvas
+// (the canvas is baked as a flat 0.8 grey, hence the 1.25 gain)
+const ART = data.art || {};
+function makeArt(file, baked) {
+  const t = new THREE.TextureLoader(manager).load(url(file), tex => {
+    const im = tex.image, s = LOW_MEM ? 512 / Math.max(im.width, im.height) : 1;
+    if (s < 1) {   // phones: downscale before the first upload
+      const c = document.createElement('canvas'); c.width = Math.round(im.width * s); c.height = Math.round(im.height * s);
+      c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); tex.image = c; tex.needsUpdate = true;
+    }
+  });
+  t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.channel = 1;
+  t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const m = new THREE.MeshBasicMaterial({ map: t, lightMap: baked, lightMapIntensity: data.artGain ?? 1.25 });
+  // canvases often sit flush with a frame's backing board: always win that depth fight (like decal level 2)
+  depthStep(m, ZF_TOP + 4);
+  m.userData.art = true; return m;
+}
 function makeMat(name, baked) {
-  const c = CLS[MATCLS[name]];
-  if (!c) return new THREE.MeshBasicMaterial({ map: baked });
-  const m = new THREE.MeshStandardMaterial({
+  if (ART[name]) return makeArt(ART[name], baked);
+  const key = MATCLS[name] || DECAL[name] || GLOSS_FLOORS[name] ? name : name.replace(/\.\d{3}$/, '');
+  if (planar && GLOSS_FLOORS[key]) { const m = decal(new THREE.MeshBasicMaterial({ map: baked }), key); planar.apply(m, ...GLOSS_FLOORS[key]); m.userData.planar = true; return m; }
+  const c = CLS[MATCLS[key]];
+  if (!c) return decal(new THREE.MeshBasicMaterial({ map: baked }), key);
+  const m = decal(new THREE.MeshStandardMaterial({
     color: c.metal ? c.color : 0x000000, metalness: c.metal ? 1 : 0, roughness: IS_MOBILE ? Math.max(c.r, 0.08) : c.r,
     emissive: 0xffffff, emissiveMap: baked, emissiveIntensity: c.emis ?? 1, envMapIntensity: c.env
-  });
-  m.userData.cls = MATCLS[name]; boxProject(m); reflective.push(m); return m;
+  }), key);
+  m.userData.cls = MATCLS[key]; boxProject(m); reflective.push(m); return m;
 }
 
+// part geometry split in two, sharing the vertex data: [the rest, the listed triangles]
+const splitCache = new WeakMap();
+function splitTris(geo, tris) {
+  if (splitCache.has(geo)) return splitCache.get(geo);
+  const idx = geo.index ? geo.index.array : Uint32Array.from({ length: geo.attributes.position.count }, (_, i) => i);
+  const sel = new Set(tris), n = idx.length / 3, back = [], front = [];
+  for (let t = 0; t < n; t++) (sel.has(t) ? front : back).push(idx[t * 3], idx[t * 3 + 1], idx[t * 3 + 2]);
+  const part = list => { const g2 = new THREE.BufferGeometry(); for (const k in geo.attributes) g2.setAttribute(k, geo.attributes[k]); g2.setIndex(list); g2.boundingSphere = geo.boundingSphere; return g2; };
+  const r = [part(back), part(front)]; splitCache.set(geo, r); return r;
+}
+const planarMeshes = [];
+const groupRoots = {};   // group name -> glTF scene root (for per-room visibility)
 const jobs = data.groups.map(async g => {
   const [glb, tex] = await Promise.all([loadGLB(g.glb), g.tex ? loadTex(g.tex) : null]);
   const mats = groupMats[g.name] = [];
@@ -153,8 +252,22 @@ const jobs = data.groups.map(async g => {
         const m = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: g.opacity, depthWrite: false, side: THREE.DoubleSide });
         o.material = m; mats.push(m);
       } else {
-        const m = makeMat(o.material?.name || '', tex); o.material = m; mats.push(m);
+        const name = o.material?.name || '';
+        const m = makeMat(name, tex); o.material = m; mats.push(m);
+        if (m.userData.planar) planarMeshes.push(o);   // not drawn into their own reflection (feedback loop)
         if (m.isMeshStandardMaterial) o.geometry.computeVertexNormals();
+        const a = glb.parser.associations.get(o), zk = a && `${g.name}/${a.meshes}#${a.primitives}`;
+        if (zk && !m.userData.decal && !m.userData.art) {
+          if (zfLevel(zk)) depthStep(m, zfLevel(zk));
+          const fr = ZF.front[zk];
+          if (fr) {   // lit copies of doubled faces: own mesh, one step in front of the rest of the part
+            const [back, front] = splitTris(o.geometry, fr);
+            o.geometry = back;
+            const mf = depthStep(makeMat(name, tex), zfLevel(zk) + 1); mats.push(mf);
+            const f = new THREE.Mesh(front, mf); f.matrixAutoUpdate = false; extra.push([o, f]);
+            if (mf.userData.planar) planarMeshes.push(f);
+          }
+        }
       }
     } else if (g.kind === 'glass') {
       o.material = glassMat; o.renderOrder = 2;
@@ -168,6 +281,7 @@ const jobs = data.groups.map(async g => {
     o.matrixAutoUpdate = false; o.updateMatrix();
   });
   for (const [o, r] of extra) { r.matrix.copy(o.matrix); o.parent.add(r); }
+  groupRoots[g.name] = glb.scene;
   scene.add(glb.scene);
 });
 
@@ -178,20 +292,63 @@ const probeCache = {};
 let currentProbe = null;
 const ENV_ROT = new THREE.Euler(0, data.panoYaw || 0, 0);
 function probeFor(roomId) { return (data.probes || []).find(p => p.rooms.includes(roomId)); }
-function setProbe(p) {
-  if (!p || currentProbe === p.id) return;
+// Room changes no longer swap the probe in one frame (that read as a flash on every glossy surface):
+//  - fade: the reflections cross-fade to the new room over PROBE_FADE_S (box projection follows);
+//  - hysteresis: the probe room only changes once the player is PROBE_HYST m past the old room's edge, so
+//    hovering on a doorway line no longer flips it back and forth.
+// Both can be turned off for comparison: ?fade=0, ?hyst=0 (or ?smooth=0 for both).
+const SMOOTH_Q = new URLSearchParams(location.search);
+const SMOOTH_OFF = SMOOTH_Q.get('smooth') === '0';
+const PROBE_FADE_S = SMOOTH_OFF || SMOOTH_Q.get('fade') === '0' ? 0 : 0.45;
+const PROBE_HYST = SMOOTH_OFF || SMOOTH_Q.get('hyst') === '0' ? 0 : 0.4;
+const probeBlend = PROBE_FADE_S ? createProbeBlend(renderer) : null;
+let probeFade = null;   // { a, b, t, min0, max0, pos0, min1, max1, pos1 } while a cross-fade runs
+function setProbe(p, done) {   // done: optional callback once the probe is applied (or failed to load)
+  if (!p || currentProbe === p.id) { done?.(); return; }
   currentProbe = p.id;
   const apply = env => {
-    if (currentProbe !== p.id) return;
-    probe.min.value.fromArray(p.min); probe.max.value.fromArray(p.max); probe.pos.value.fromArray(p.p);
-    for (const m of reflective) { m.envMap = env; m.envMapRotation.copy(ENV_ROT); m.needsUpdate = !m.userData.hadEnv; m.userData.hadEnv = true; }
+    if (currentProbe !== p.id) return done?.();
+    let tex = env;
+    if (probeBlend && probeBlend.fits(env)) {
+      if (!probeBlend.texture) {                   // first probe: show it straight away
+        probeBlend.set(env); probeFade = null;
+        probe.min.value.fromArray(p.min); probe.max.value.fromArray(p.max); probe.pos.value.fromArray(p.p);
+      } else {
+        probeFade = { a: probeBlend.freeze(), b: env, t: 0,
+          min0: probe.min.value.clone(), max0: probe.max.value.clone(), pos0: probe.pos.value.clone(),
+          min1: new THREE.Vector3().fromArray(p.min), max1: new THREE.Vector3().fromArray(p.max), pos1: new THREE.Vector3().fromArray(p.p) };
+      }
+      tex = probeBlend.texture;
+    } else {
+      probeFade = null;
+      probe.min.value.fromArray(p.min); probe.max.value.fromArray(p.max); probe.pos.value.fromArray(p.p);
+    }
+    for (const m of reflective) if (m.envMap !== tex) { m.envMap = tex; m.envMapRotation.copy(ENV_ROT); m.needsUpdate = !m.userData.hadEnv; m.userData.hadEnv = true; }
+    done?.();
   };
   if (probeCache[p.id]) return apply(probeCache[p.id]);
   probeLoader.load(url(p.url), t => {
-    t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
-    const env = pmrem.fromEquirectangular(t).texture; t.dispose();
+    const env = hdrProbe(renderer, pmrem, t, data.probeGain ?? 5.0); t.dispose();
     probeCache[p.id] = env; apply(env);
-  });
+  }, undefined, () => done?.());
+}
+function stepProbeFade(dt) {
+  const f = probeFade; if (!f) return;
+  f.t = Math.min(1, f.t + dt / PROBE_FADE_S);
+  const k = f.t * f.t * (3 - 2 * f.t);
+  probeBlend.mix(f.a, f.b, k);
+  probe.min.value.lerpVectors(f.min0, f.min1, k); probe.max.value.lerpVectors(f.max0, f.max1, k); probe.pos.value.lerpVectors(f.pos0, f.pos1, k);
+  if (f.t >= 1) probeFade = null;
+}
+// the room whose probe is shown: sticks to the current one until the player is PROBE_HYST m outside it
+let probeRid = null;
+function probeRoom(rid) {
+  if (PROBE_HYST && probeRid && rid !== probeRid) {
+    const h = PROBE_HYST;
+    for (const r of data.rooms) if (r.id === probeRid && player.x >= r.r[0] - h && player.x <= r.r[2] + h && player.z >= r.r[1] - h && player.z <= r.r[3] + h) return probeRid;
+  }
+  if (rid) probeRid = rid;
+  return probeRid;
 }
 
 if (data.pano) loadTex(data.pano).then(t => {
@@ -200,16 +357,20 @@ if (data.pano) loadTex(data.pano).then(t => {
   scene.background = t; scene.backgroundRotation.set(0, data.panoYaw || 0, 0);
 });
 
-await Promise.all(jobs);
-pct.textContent = '준비 완료'; bar.style.width = '100%'; go.classList.add('ready');
+// one failing group must not leave the tour stuck on the loading screen
+(await Promise.allSettled(jobs)).forEach((r, i) => { if (r.status === 'rejected') console.error('[tour] group failed:', data.groups[i].name, r.reason); });
+if (planar) planar.hide(planarMeshes);
+// (the start button is enabled after the warm-up at the end of this file)
 
 /* ---------- collision ---------- */
 const BLOCK = data.boxes.filter(b => b.k === 'block');
 const FLOORS = data.boxes.filter(b => b.k === 'floor');
 const R = 0.17, STEP = 0.32;
 const EYE = 1.4; // fixed eye height (m)
-const player = new THREE.Vector3(...data.spawn.p);
-let yaw = data.spawn.yaw, pitch = 0, feet = player.y - EYE;
+// Every tour starts at the entrance (the '현관' viewpoint); scene.json spawn is only a fallback.
+const START = data.views.find(v => v.label === '현관') || data.spawn;
+const player = new THREE.Vector3(...START.p);
+let yaw = START.yaw, pitch = 0, feet = player.y - EYE;
 
 function floorAt(x, z, cur) {
   let best = null;
@@ -299,7 +460,8 @@ if (isTouch) {
         const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
         joyV = { x, y }; setKnob(x, y); used = true;
       } else if (t.identifier === lookT) {
-        yaw += (t.clientX - last.x) * 0.0055; pitch += (t.clientY - last.y) * 0.0055;
+        // the view turns the way the finger moves (drag right → look right, drag up → look up), like the mouse
+        yaw -= (t.clientX - last.x) * 0.0055; pitch -= (t.clientY - last.y) * 0.0055;
         pitch = Math.max(-1.35, Math.min(1.35, pitch)); last = { x: t.clientX, y: t.clientY }; used = true;
       }
     }
@@ -332,7 +494,9 @@ function teleport(x, z, toYaw) {
 
 window.__tc = { // small hook for automated QA screenshots
   go(i, p = 0) { const v = data.views[i]; const f = floorAt(v.p[0], v.p[2], 99); player.set(v.p[0], f + EYE, v.p[2]); feet = f; yaw = v.yaw; pitch = p; flyTo = null; },
-  look(y, p) { yaw = y; pitch = p; }, at(x, z, y) { const f = floorAt(x, z, 99); player.set(x, f + EYE, z); feet = f; yaw = y; flyTo = null; }, get pos() { return [player.x, player.y, player.z, yaw, pitch]; }
+  look(y, p) { yaw = y; pitch = p; }, at(x, z, y) { const f = floorAt(x, z, 99); player.set(x, f + EYE, z); feet = f; yaw = y; flyTo = null; }, get pos() { return [player.x, player.y, player.z, yaw, pitch]; },
+  cls(c, k) { Object.assign(CLS[c], k); for (const m of reflective) if (m.userData.cls === c) { if (k.r !== undefined) m.roughness = k.r; if (k.env !== undefined) m.envMapIntensity = k.env; } },
+  post: () => post && post.uniforms
 };
 
 /* ---------- options ---------- */
@@ -353,7 +517,7 @@ data.options.forEach(op => {
         const ms = groupMats[group]; if (!ms) continue;
         const t = variantCache[url] || (variantCache[url] = await loadTex(url));
         for (const m of ms) {
-          if (m.isMeshStandardMaterial) m.emissiveMap = t; else m.map = t;
+          if (m.userData.art) m.lightMap = t; else if (m.isMeshStandardMaterial) m.emissiveMap = t; else m.map = t;
           if (c.rough !== undefined && m.isMeshStandardMaterial) m.roughness = c.rough;
           m.needsUpdate = true;
         }
@@ -399,7 +563,14 @@ const planImg = document.createElement('canvas'); planImg.width = map.width; pla
   c.fillStyle = 'rgba(244,239,232,.85)';
   W.forEach(b => c.fillRect(mx(b[0]), mz(b[1]), Math.max(1.5, (b[2] - b[0]) * S), Math.max(1.5, (b[3] - b[1]) * S)));
   c.font = '500 17px "Noto Sans KR", sans-serif'; c.fillStyle = 'rgba(244,239,232,.55)'; c.textAlign = 'center'; c.textBaseline = 'middle';
-  data.rooms.forEach(r => c.fillText(r.label, mx((r.r[0] + r.r[2]) / 2), mz((r.r[1] + r.r[3]) / 2)));
+  // r.hide: extra rect of a room already labelled; r.lp: explicit label point (x, z) for L-shaped / wrap-around rooms;
+  // r.fs: smaller label (px) for narrow rooms (baths, powder, laundry) so the name stays inside its walls
+  data.rooms.forEach(r => {
+    if (r.hide) return;
+    const p = r.lp || [(r.r[0] + r.r[2]) / 2, (r.r[1] + r.r[3]) / 2];
+    c.font = `500 ${r.fs || 17}px "Noto Sans KR", sans-serif`;
+    c.fillText(r.label, mx(p[0]), mz(p[1]));
+  });
 }
 function drawMap() {
   mc.clearRect(0, 0, map.width, map.height); mc.drawImage(planImg, 0, 0);
@@ -424,6 +595,31 @@ function roomId() {
   for (const r of data.rooms) if (player.x >= r.r[0] && player.x <= r.r[2] && player.z >= r.r[1] && player.z <= r.r[3]) return r.id;
   return null;
 }
+/* ---------- per-room visibility ---------- */
+// scene.json "vis": room id -> the web groups that can be seen from anywhere inside that room (ray-cast offline
+// from a grid of eye positions, looking through glass and mirrors). The rest is skipped, so a bedroom no longer
+// draws the whole apartment behind its walls. Groups missing from "visGroups" (glass, curtains, plants) are always
+// drawn; outside every room (doorways) and while flying between views, everything is drawn.
+const VIS = data.vis || null, VIS_GROUPS = new Set(data.visGroups || []);
+let visKey;
+// the floor reflection only needs what is close: the groups that fill a real share of the view from this room
+const VIS_NEAR = data.visNear || null;
+function planarUpdate(rid) {
+  const near = VIS_NEAR && rid && !flyTo && VIS_NEAR[rid];
+  const off = [];
+  if (near) for (const [name, root] of Object.entries(groupRoots)) if (VIS_GROUPS.has(name) && root.visible && !near.includes(name)) { root.visible = false; off.push(root); }
+  planar.update(scene, camera);
+  for (const r of off) r.visible = true;
+}
+function applyVis(rid) {
+  if (!VIS) return;
+  const list = rid && !flyTo ? VIS[rid] : null;
+  const key = list ? rid : '*';
+  if (key === visKey) return;
+  visKey = key;
+  const on = list ? new Set(list) : null;
+  for (const [name, root] of Object.entries(groupRoots)) if (VIS_GROUPS.has(name)) root.visible = !on || on.has(name);
+}
 function roomName() {
   for (const r of data.rooms) if (player.x >= r.r[0] && player.x <= r.r[2] && player.z >= r.r[1] && player.z <= r.r[3]) return r.label;
   return '';
@@ -434,7 +630,8 @@ const clock = new THREE.Clock();
 const fwd = new THREE.Vector3(), right = new THREE.Vector3();
 let bob = 0;
 renderer.setAnimationLoop(() => {
-  const dt = Math.min(clock.getDelta(), 0.1);
+  const raw = clock.getDelta(), dt = Math.min(raw, 0.1);
+  if (started) adaptRes(raw);
   if (flyTo) {
     flyTo.t = Math.min(1, flyTo.t + dt / 0.9);
     const k = flyTo.t < .5 ? 2 * flyTo.t * flyTo.t : 1 - Math.pow(-2 * flyTo.t + 2, 2) / 2;
@@ -458,8 +655,45 @@ renderer.setAnimationLoop(() => {
   }
   camera.position.set(player.x, player.y + Math.sin(bob) * 0.012, player.z);
   camera.rotation.set(pitch, yaw, 0);
-  const rn = roomName(); if (rn !== lastRoom) { lastRoom = rn; roomEl.textContent = rn || 'E-Type'; }
-  const rid = roomId(); if (rid) setProbe(probeFor(rid));
+  const rn = roomName(); if (rn !== lastRoom) { lastRoom = rn; roomEl.textContent = rn || TYPE_LABEL; }
+  const rid = roomId(), prid = probeRoom(rid); if (prid) setProbe(probeFor(prid));
+  stepProbeFade(dt);
+  applyVis(rid);
   drawMap();
-  renderer.render(scene, camera);
+  if (planar) planarUpdate(rid);
+  if (post) post.render(scene, camera); else renderer.render(scene, camera);
 });
+
+
+/* ---------- adaptive resolution ---------- */
+// Keeps turning smooth on slower GPUs: while frames run long, render at a lower pixel ratio (the post pass and
+// its MSAA target follow it); after a few seconds of clear headroom, step back up. At most one step per second.
+const PR_MAX = renderer.getPixelRatio(), PR_MIN = Math.min(PR_MAX, isTouch ? 0.75 : 1);
+let prFrames = 0, prSlow = 0, prFast = 0, prCalm = 0;
+function adaptRes(raw) {
+  if (raw > 0.25) return;                      // tab switch or a one-off stall, not steady load
+  prFrames++;
+  if (raw > 1 / 40) prSlow++; else if (raw < 1 / 55) prFast++;
+  if (prFrames < 60) return;
+  const pr = renderer.getPixelRatio(); let next = pr;
+  prCalm = prFast > 56 ? prCalm + 1 : 0;
+  if (prSlow > 30) next = Math.max(PR_MIN, pr - 0.25);
+  else if (prCalm >= 3) next = Math.min(PR_MAX, pr + 0.25);
+  if (next !== pr) { renderer.setPixelRatio(next); resize(); prCalm = 0; }
+  prFrames = prSlow = prFast = 0;
+}
+
+/* ---------- warm-up ---------- */
+// three.js uploads a mesh or texture and compiles its shader the first time it comes into view, so the first look
+// in a new direction used to stall. Do all of it now, behind the loading screen, with the entrance probe already
+// applied (a reflective material's shader changes once it gets an environment map).
+await new Promise(res => { setTimeout(res, 8000); setProbe(probeFor(roomId()), res); });
+{
+  const culled = [];
+  scene.traverse(o => { if (o.isMesh && o.frustumCulled) { o.frustumCulled = false; culled.push(o); } });
+  camera.position.copy(player); camera.rotation.set(pitch, yaw, 0); camera.updateMatrixWorld();
+  if (planar) planar.update(scene, camera);
+  if (post) post.render(scene, camera); else renderer.render(scene, camera);
+  for (const o of culled) o.frustumCulled = true;
+}
+pct.textContent = '준비 완료'; bar.style.width = '100%'; go.classList.add('ready');

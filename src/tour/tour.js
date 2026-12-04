@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import './tour.css';
-import { hdrProbe, createPost, createPlanar } from './look.js';
+import { hdrProbe, createPost, createPlanar, createProbeBlend } from './look.js';
 
 /* ---------- where the 3D assets live (Cloudflare R2 in production) ---------- */
 const TYPE = (location.pathname.match(/\/tour\/([\w-]+)/) || [null, 'e-type'])[1];
@@ -256,13 +256,38 @@ const probeCache = {};
 let currentProbe = null;
 const ENV_ROT = new THREE.Euler(0, data.panoYaw || 0, 0);
 function probeFor(roomId) { return (data.probes || []).find(p => p.rooms.includes(roomId)); }
+// Room changes no longer swap the probe in one frame (that read as a flash on every glossy surface):
+//  - fade: the reflections cross-fade to the new room over PROBE_FADE_S (box projection follows);
+//  - hysteresis: the probe room only changes once the player is PROBE_HYST m past the old room's edge, so
+//    hovering on a doorway line no longer flips it back and forth.
+// Both can be turned off for comparison: ?fade=0, ?hyst=0 (or ?smooth=0 for both).
+const SMOOTH_Q = new URLSearchParams(location.search);
+const SMOOTH_OFF = SMOOTH_Q.get('smooth') === '0';
+const PROBE_FADE_S = SMOOTH_OFF || SMOOTH_Q.get('fade') === '0' ? 0 : 0.45;
+const PROBE_HYST = SMOOTH_OFF || SMOOTH_Q.get('hyst') === '0' ? 0 : 0.4;
+const probeBlend = PROBE_FADE_S ? createProbeBlend(renderer) : null;
+let probeFade = null;   // { a, b, t, min0, max0, pos0, min1, max1, pos1 } while a cross-fade runs
 function setProbe(p, done) {   // done: optional callback once the probe is applied (or failed to load)
   if (!p || currentProbe === p.id) { done?.(); return; }
   currentProbe = p.id;
   const apply = env => {
     if (currentProbe !== p.id) return done?.();
-    probe.min.value.fromArray(p.min); probe.max.value.fromArray(p.max); probe.pos.value.fromArray(p.p);
-    for (const m of reflective) { m.envMap = env; m.envMapRotation.copy(ENV_ROT); m.needsUpdate = !m.userData.hadEnv; m.userData.hadEnv = true; }
+    let tex = env;
+    if (probeBlend && probeBlend.fits(env)) {
+      if (!probeBlend.texture) {                   // first probe: show it straight away
+        probeBlend.set(env); probeFade = null;
+        probe.min.value.fromArray(p.min); probe.max.value.fromArray(p.max); probe.pos.value.fromArray(p.p);
+      } else {
+        probeFade = { a: probeBlend.freeze(), b: env, t: 0,
+          min0: probe.min.value.clone(), max0: probe.max.value.clone(), pos0: probe.pos.value.clone(),
+          min1: new THREE.Vector3().fromArray(p.min), max1: new THREE.Vector3().fromArray(p.max), pos1: new THREE.Vector3().fromArray(p.p) };
+      }
+      tex = probeBlend.texture;
+    } else {
+      probeFade = null;
+      probe.min.value.fromArray(p.min); probe.max.value.fromArray(p.max); probe.pos.value.fromArray(p.p);
+    }
+    for (const m of reflective) if (m.envMap !== tex) { m.envMap = tex; m.envMapRotation.copy(ENV_ROT); m.needsUpdate = !m.userData.hadEnv; m.userData.hadEnv = true; }
     done?.();
   };
   if (probeCache[p.id]) return apply(probeCache[p.id]);
@@ -270,6 +295,24 @@ function setProbe(p, done) {   // done: optional callback once the probe is appl
     const env = hdrProbe(renderer, pmrem, t, data.probeGain ?? 5.0); t.dispose();
     probeCache[p.id] = env; apply(env);
   }, undefined, () => done?.());
+}
+function stepProbeFade(dt) {
+  const f = probeFade; if (!f) return;
+  f.t = Math.min(1, f.t + dt / PROBE_FADE_S);
+  const k = f.t * f.t * (3 - 2 * f.t);
+  probeBlend.mix(f.a, f.b, k);
+  probe.min.value.lerpVectors(f.min0, f.min1, k); probe.max.value.lerpVectors(f.max0, f.max1, k); probe.pos.value.lerpVectors(f.pos0, f.pos1, k);
+  if (f.t >= 1) probeFade = null;
+}
+// the room whose probe is shown: sticks to the current one until the player is PROBE_HYST m outside it
+let probeRid = null;
+function probeRoom(rid) {
+  if (PROBE_HYST && probeRid && rid !== probeRid) {
+    const h = PROBE_HYST;
+    for (const r of data.rooms) if (r.id === probeRid && player.x >= r.r[0] - h && player.x <= r.r[2] + h && player.z >= r.r[1] - h && player.z <= r.r[3] + h) return probeRid;
+  }
+  if (rid) probeRid = rid;
+  return probeRid;
 }
 
 if (data.pano) loadTex(data.pano).then(t => {
@@ -577,7 +620,8 @@ renderer.setAnimationLoop(() => {
   camera.position.set(player.x, player.y + Math.sin(bob) * 0.012, player.z);
   camera.rotation.set(pitch, yaw, 0);
   const rn = roomName(); if (rn !== lastRoom) { lastRoom = rn; roomEl.textContent = rn || TYPE_LABEL; }
-  const rid = roomId(); if (rid) setProbe(probeFor(rid));
+  const rid = roomId(), prid = probeRoom(rid); if (prid) setProbe(probeFor(prid));
+  stepProbeFade(dt);
   applyVis(rid);
   drawMap();
   if (planar) planarUpdate(rid);

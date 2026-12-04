@@ -43,6 +43,41 @@ export function hdrProbe(renderer, pmrem, ldr, gain = 5.0) {
   return env;
 }
 
+/* ---------- probe cross-fade ---------- */
+// Switching the room probe in one frame makes every glossy surface (table, chairs, chandelier, floor) jump at a
+// room boundary. The reflective materials instead read one fixed PMREM-layout target, and on a room change it is
+// blended texel by texel from what was on screen to the new probe. All probes share the same layout (same source
+// size), so a straight mix of the two textures is a valid prefiltered environment at every step.
+const MIX = pass(`
+uniform sampler2D tA; uniform sampler2D tB; uniform float uT; varying vec2 vUv;
+void main() { gl_FragColor = mix(texture2D(tA, vUv), texture2D(tB, vUv), uT); }`,
+{ tA: { value: null }, tB: { value: null }, uT: { value: 1 } });
+export function createProbeBlend(renderer) {
+  let show = null, snap = null;
+  const target = (w, h) => {
+    const rt = new THREE.WebGLRenderTarget(w, h, { magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter,
+      generateMipmaps: false, type: THREE.HalfFloatType, format: THREE.RGBAFormat, colorSpace: THREE.LinearSRGBColorSpace,
+      depthBuffer: false });
+    rt.texture.mapping = THREE.CubeUVReflectionMapping; rt.texture.name = 'probe.blend';
+    return rt;
+  };
+  function draw(dst, a, b, t) {
+    MIX.m.uniforms.tA.value = a; MIX.m.uniforms.tB.value = b; MIX.m.uniforms.uT.value = t;
+    const prev = renderer.getRenderTarget();
+    renderer.setRenderTarget(dst); renderer.render(MIX.sc, CAM); renderer.setRenderTarget(prev);
+  }
+  return {
+    get texture() { return show ? show.texture : null; },
+    fits(env) { return !show || (env.image.width === show.width && env.image.height === show.height); },
+    set(env) {                                   // show env as is (first probe, or no fade)
+      if (!show) { show = target(env.image.width, env.image.height); snap = target(env.image.width, env.image.height); }
+      draw(show, env, env, 1);
+    },
+    freeze() { draw(snap, show.texture, show.texture, 1); return snap.texture; },   // copy of what is on screen now
+    mix(a, b, t) { draw(show, a, b, t); }
+  };
+}
+
 /* ---------- post: bloom + grade ---------- */
 const BRIGHT = pass(`
 uniform sampler2D tMap; uniform float uThr; varying vec2 vUv;

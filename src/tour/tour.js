@@ -10,7 +10,7 @@ import { ZFIX } from './zfix.js';
 const TYPE = (location.pathname.match(/\/tour\/([\w-]+)/) || [null, 'e-type'])[1];
 const ASSET_ROOT = (import.meta.env.VITE_TOUR_ASSET_BASE || '/tour-assets').replace(/\/$/, '');
 // Assets are cached as immutable, so every asset update must ship under a new version folder.
-const ASSET_VERSION = { 'g-type': 'v13', 'e-type': 'v8', 'm-type': 'v12', 'pa-type': 'v7', 'pb-type': 'v8', community: 'v1' };
+const ASSET_VERSION = { 'g-type': 'v13', 'e-type': 'v8', 'm-type': 'v12', 'pa-type': 'v7', 'pb-type': 'v8', community: 'v2' };
 const BASE = `${ASSET_ROOT}/${TYPE}/${ASSET_VERSION[TYPE] || 'v2'}/`;
 // tours that are not an apartment type (shared amenities) carry their own names
 const SPECIAL = { community: { label: '커뮤니티 3F', start: '3층 커뮤니티 · 수영장 둘러보기' } };
@@ -234,9 +234,46 @@ float causticAt(vec2 q, float t) {          // tileable water caustic (iterated 
   m.customProgramCacheKey = () => 'caustic';
   return m;
 }
+// full-resolution surface detail (scene.detail): a seamless tile map laid over baked materials in world space,
+// as a ratio to its mean colour, so the lightmap keeps the lighting and the stone keeps its grain and veins.
+// Two samples at different scale / rotation are blended to hide the tile repeat on large floors.
+const DETAIL = new Set(data.detail?.mats || []);
+let detailTex = null;
+function applyDetail(m, key) {
+  const dt = data.detail, prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey !== THREE.Material.prototype.customProgramCacheKey ? m.customProgramCacheKey.bind(m) : null;
+  if (!detailTex) {
+    detailTex = new THREE.TextureLoader().load(url(dt.tex));
+    detailTex.colorSpace = THREE.SRGBColorSpace; detailTex.wrapS = detailTex.wrapT = THREE.RepeatWrapping;
+    detailTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  }
+  const mean = dt.mean.map(v => v.toFixed(4)).join(', '), tint = ((dt.tint || {})[key] || [1, 1, 1]).map(v => v.toFixed(4)).join(', ');
+  m.onBeforeCompile = (sh, r) => {
+    sh.uniforms.tDetail = { value: detailTex };
+    sh.vertexShader = 'varying vec3 vDWP;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\n  vDWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = 'varying vec3 vDWP;\nuniform sampler2D tDetail;\n' + sh.fragmentShader.replace(
+      '#include <opaque_fragment>', `{
+    vec3 dn = normalize(cross(dFdx(vDWP), dFdy(vDWP)));
+    vec2 duv = abs(dn.y) > 0.6 ? vDWP.xz : (abs(dn.x) > abs(dn.z) ? vDWP.zy : vDWP.xy);
+    duv /= ${dt.size.toFixed(3)};
+    vec3 mean = vec3(${mean});
+    vec3 d1 = texture2D(tDetail, duv).rgb / mean;
+    vec3 d2 = texture2D(tDetail, mat2(0.8, -0.6, 0.6, 0.8) * duv * 0.37 + vec2(0.31, 0.67)).rgb / mean;
+    float wq = texture2D(tDetail, duv * 0.071 + 0.5, 6.0).g / mean.g;            // slow mask from the map's own clouds
+    float k = smoothstep(0.985, 1.015, wq);
+    vec3 d = mix(d1, d2, 0.35 + 0.3 * k);
+    outgoingLight *= mix(vec3(1.0), 1.0 + (d - 1.0) * 1.35, ${dt.strength.toFixed(3)}) * vec3(${tint});   // tint: cream warmth
+  }
+#include <opaque_fragment>`);
+    if (prev) prev(sh, r);
+  };
+  m.customProgramCacheKey = () => 'detail' + tint + (prevKey ? prevKey() : '');
+  return m;
+}
 function makeMat(name, baked) {
-  const m = makeMat0(name, baked);
+  let m = makeMat0(name, baked);
   const key = name.replace(/\.\d{3}$/, '');
+  if (DETAIL.has(key)) m = applyDetail(m, key);
   return CAUSTIC.has(key) ? applyCaustics(m) : m;
 }
 function makeMat0(name, baked) {

@@ -231,3 +231,59 @@ uniform sampler2D tRefl; uniform mat4 uTexMat; uniform float uK; uniform float u
   }
   return { setSize, update, apply, hide(objs) { hidden = objs; }, texture: rt.texture };
 }
+
+/* ---------- pool water ---------- */
+// The water surface is not baked: an animated sum of small travelling waves perturbs the normal, the reflection
+// comes from an equirect render taken above the pool (towers, palms and sky in it), Fresnel decides how much of
+// it shows, and the rest stays see-through so the baked mosaic floor reads below a turquoise tint.
+export function createWater({ sun = [-0.5, 0.78, 0.38] } = {}) {
+  const uniforms = {
+    uTime: { value: 0 }, uEnv: { value: null }, uHasEnv: { value: 0 }, uRot: { value: new THREE.Matrix3() },
+    uSun: { value: new THREE.Vector3(...sun).normalize() },
+    uDeep: { value: new THREE.Color(0x0b4f63) }, uShallow: { value: new THREE.Color(0x35aebe) }, uSky: { value: new THREE.Color(0x9fc4dc) }
+  };
+  const material = new THREE.ShaderMaterial({
+    uniforms, transparent: true, depthWrite: false,
+    vertexShader: `varying vec3 vWP;
+void main() { vec4 w = modelMatrix * vec4(position, 1.0); vWP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: `#include <common>
+uniform float uTime; uniform sampler2D uEnv; uniform float uHasEnv; uniform mat3 uRot;
+uniform vec3 uSun; uniform vec3 uDeep; uniform vec3 uShallow; uniform vec3 uSky;
+varying vec3 vWP;
+float uFine;   // fades the short ripples with distance: unresolved, they only sparkle
+float hgt(vec2 p) {
+  float t = uTime;
+  return 0.0060 * sin(dot(p, vec2(1.3, 0.4)) * 3.1 + t * 1.6) + 0.0050 * sin(dot(p, vec2(-0.7, 1.1)) * 4.3 + t * 1.9)
+       + 0.0030 * sin(dot(p, vec2(0.3, -1.7)) * 7.7 + t * 2.7)
+       + uFine * (0.0020 * sin(dot(p, vec2(-1.9, -0.6)) * 11.3 + t * 3.3)
+       + 0.0012 * sin(dot(p, vec2(2.6, 1.4)) * 19.0 + t * 4.1) + 0.0007 * sin(dot(p, vec2(-2.2, 2.9)) * 31.0 + t * 5.3));
+}
+void main() {
+  float dist = length(vWP - cameraPosition);
+  uFine = smoothstep(16.0, 5.0, dist);
+  vec2 p = vWP.xz; float e = 0.015;
+  float hx = (hgt(p + vec2(e, 0.0)) - hgt(p - vec2(e, 0.0))) / (2.0 * e);
+  float hz = (hgt(p + vec2(0.0, e)) - hgt(p - vec2(0.0, e))) / (2.0 * e);
+  vec3 n = normalize(vec3(-hx * 5.0, 1.0, -hz * 5.0) * vec3(mix(0.45, 1.0, uFine), 1.0, mix(0.45, 1.0, uFine)));
+  vec3 v = normalize(vWP - cameraPosition);
+  vec3 r = reflect(v, n); r.y = abs(r.y);
+  float cosT = clamp(dot(-v, n), 0.0, 1.0);
+  float F = 0.02 + 0.98 * pow(1.0 - cosT, 5.0);
+  vec3 refl = uHasEnv > 0.5 ? texture2D(uEnv, equirectUv(uRot * r)).rgb : uSky;
+  float sd = max(dot(r, uSun), 0.0);
+  float spec = pow(sd, 900.0) * 5.0 + pow(sd, 60.0) * 0.12;
+  vec3 body = mix(uShallow, uDeep, smoothstep(0.15, 0.95, 1.0 - cosT));
+  vec3 col = mix(body, refl, F) + spec;
+  gl_FragColor = vec4(col, clamp(mix(0.38, 0.97, F) + spec, 0.0, 1.0));
+  #include <colorspace_fragment>
+}`
+  });
+  return {
+    material,
+    setEnv(tex, yaw = 0) {
+      uniforms.uEnv.value = tex; uniforms.uHasEnv.value = 1;
+      uniforms.uRot.value.setFromMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0, -yaw, 0)));
+    },
+    update(dt) { uniforms.uTime.value += dt; }
+  };
+}

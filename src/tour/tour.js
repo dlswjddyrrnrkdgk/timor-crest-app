@@ -3,18 +3,20 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import './tour.css';
-import { hdrProbe, createPost, createPlanar, createProbeBlend } from './look.js';
+import { hdrProbe, createPost, createPlanar, createProbeBlend, createWater } from './look.js';
 import { ZFIX } from './zfix.js';
 
 /* ---------- where the 3D assets live (Cloudflare R2 in production) ---------- */
 const TYPE = (location.pathname.match(/\/tour\/([\w-]+)/) || [null, 'e-type'])[1];
 const ASSET_ROOT = (import.meta.env.VITE_TOUR_ASSET_BASE || '/tour-assets').replace(/\/$/, '');
 // Assets are cached as immutable, so every asset update must ship under a new version folder.
-const ASSET_VERSION = { 'g-type': 'v13', 'e-type': 'v8', 'm-type': 'v12', 'pa-type': 'v7', 'pb-type': 'v8' };
+const ASSET_VERSION = { 'g-type': 'v13', 'e-type': 'v8', 'm-type': 'v12', 'pa-type': 'v7', 'pb-type': 'v8', community: 'v1' };
 const BASE = `${ASSET_ROOT}/${TYPE}/${ASSET_VERSION[TYPE] || 'v2'}/`;
-const TYPE_LABEL = TYPE.replace(/-type$/i, '').toUpperCase() + '-Type';
+// tours that are not an apartment type (shared amenities) carry their own names
+const SPECIAL = { community: { label: '커뮤니티 3F', start: '3층 커뮤니티 · 수영장 둘러보기' } };
+const TYPE_LABEL = SPECIAL[TYPE]?.label || TYPE.replace(/-type$/i, '').toUpperCase() + '-Type';
 document.title = `TIMOR CREST · ${TYPE_LABEL} 3D 둘러보기`;
-for (const [id, text] of [['brandType', `${TYPE_LABEL} · 3D 둘러보기`], ['startTitle', `${TYPE_LABEL} 세대 둘러보기`]]) {
+for (const [id, text] of [['brandType', `${TYPE_LABEL} · 3D 둘러보기`], ['startTitle', SPECIAL[TYPE]?.start || `${TYPE_LABEL} 세대 둘러보기`]]) {
   const el = document.getElementById(id); if (el) el.textContent = text;
 }
 const url = (p) => (/^https?:/.test(p) ? p : BASE + p);
@@ -220,6 +222,7 @@ function splitTris(geo, tris) {
   const r = [part(back), part(front)]; splitCache.set(geo, r); return r;
 }
 const planarMeshes = [];
+const water = data.groups.some(g => g.kind === 'water') ? createWater({ sun: data.sun }) : null;   // pool surface
 const groupRoots = {};   // group name -> glTF scene root (for per-room visibility)
 const jobs = data.groups.map(async g => {
   const [glb, tex] = await Promise.all([loadGLB(g.glb), g.tex ? loadTex(g.tex) : null]);
@@ -273,6 +276,8 @@ const jobs = data.groups.map(async g => {
       o.material = glassMat; o.renderOrder = 2;
       o.geometry.computeVertexNormals();
       const r = new THREE.Mesh(o.geometry, glassRefl); r.renderOrder = 3; r.matrixAutoUpdate = false; extra.push([o, r]);
+    } else if (g.kind === 'water') {
+      o.material = water.material; o.renderOrder = 1;
     } else if (g.kind === 'pbr') {
       const m = o.material;
       if (m.map) { m.alphaTest = 0.4; m.transparent = false; }
@@ -351,6 +356,10 @@ function probeRoom(rid) {
   return probeRid;
 }
 
+// the pool reflects an equirect render taken just above the water (towers and palms in it), not the far panorama
+if (data.water?.env) new THREE.TextureLoader().load(url(data.water.env), t => {
+  t.colorSpace = THREE.SRGBColorSpace; if (water) water.setEnv(t, data.panoYaw || 0);
+});
 if (data.pano) loadTex(data.pano).then(t => {
   if (!t.isCompressedTexture) t.flipY = true;   // KTX2 pano is stored pre-flipped
   t.mapping = THREE.EquirectangularReflectionMapping;
@@ -503,6 +512,7 @@ window.__tc = { // small hook for automated QA screenshots
 const optList = document.getElementById('optList'), totalEl = document.getElementById('total');
 const sel = {};
 const won = n => (n > 0 ? '+' : '') + '₩' + n.toLocaleString('ko-KR');
+if (!data.options.length) for (const id of ['optToggle', 'opts']) document.getElementById(id).style.display = 'none';
 data.options.forEach(op => {
   sel[op.id] = 0;
   const g = document.createElement('div'); g.className = 'grp';
@@ -632,6 +642,7 @@ let bob = 0;
 renderer.setAnimationLoop(() => {
   const raw = clock.getDelta(), dt = Math.min(raw, 0.1);
   if (started) adaptRes(raw);
+  if (water) water.update(dt);
   if (flyTo) {
     flyTo.t = Math.min(1, flyTo.t + dt / 0.9);
     const k = flyTo.t < .5 ? 2 * flyTo.t * flyTo.t : 1 - Math.pow(-2 * flyTo.t + 2, 2) / 2;

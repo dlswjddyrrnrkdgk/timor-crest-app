@@ -3,18 +3,20 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import './tour.css';
-import { hdrProbe, createPost, createPlanar, createProbeBlend } from './look.js';
+import { hdrProbe, createPost, createPlanar, createProbeBlend, createWater } from './look.js';
 import { ZFIX } from './zfix.js';
 
 /* ---------- where the 3D assets live (Cloudflare R2 in production) ---------- */
 const TYPE = (location.pathname.match(/\/tour\/([\w-]+)/) || [null, 'e-type'])[1];
 const ASSET_ROOT = (import.meta.env.VITE_TOUR_ASSET_BASE || '/tour-assets').replace(/\/$/, '');
 // Assets are cached as immutable, so every asset update must ship under a new version folder.
-const ASSET_VERSION = { 'g-type': 'v13', 'e-type': 'v8', 'm-type': 'v12', 'pa-type': 'v7', 'pb-type': 'v8' };
+const ASSET_VERSION = { 'g-type': 'v13', 'e-type': 'v8', 'm-type': 'v12', 'pa-type': 'v7', 'pb-type': 'v8', community: 'v2' };
 const BASE = `${ASSET_ROOT}/${TYPE}/${ASSET_VERSION[TYPE] || 'v2'}/`;
-const TYPE_LABEL = TYPE.replace(/-type$/i, '').toUpperCase() + '-Type';
+// tours that are not an apartment type (shared amenities) carry their own names
+const SPECIAL = { community: { label: '커뮤니티 3F', start: '3층 커뮤니티 · 수영장 둘러보기' } };
+const TYPE_LABEL = SPECIAL[TYPE]?.label || TYPE.replace(/-type$/i, '').toUpperCase() + '-Type';
 document.title = `TIMOR CREST · ${TYPE_LABEL} 3D 둘러보기`;
-for (const [id, text] of [['brandType', `${TYPE_LABEL} · 3D 둘러보기`], ['startTitle', `${TYPE_LABEL} 세대 둘러보기`]]) {
+for (const [id, text] of [['brandType', `${TYPE_LABEL} · 3D 둘러보기`], ['startTitle', SPECIAL[TYPE]?.start || `${TYPE_LABEL} 세대 둘러보기`]]) {
   const el = document.getElementById(id); if (el) el.textContent = text;
 }
 const url = (p) => (/^https?:/.test(p) ? p : BASE + p);
@@ -106,6 +108,8 @@ const IS_MOBILE = isTouch || Math.min(screen.width, screen.height) < 820;
 const CLS = {
   polished: { r: 0.12, env: 1.0 }, stone: { r: 0.26, env: 0.9 }, lacquer: { r: 0.30, env: 0.8 },
   wood: { r: 0.42, env: 0.6 }, satin: { r: 0.55, env: 0.45 }, blackglass: { r: 0.03, env: 1.0 },
+  // apartment glazing seen from outside: dark tint, the sky only half as strong (a full mirror reads as empty rooms)
+  towerglass: { r: 0.05, env: 0.16 },
   steel: { metal: 1, color: 0x9d9a95, r: 0.32, env: 0.85, emis: 0.30 }, bronze: { metal: 1, color: 0x6b5442, r: 0.36, env: 1.0, emis: 0.55 },
   brass: { metal: 1, color: 0xd9ad6b, r: 0.24, env: 1.0, emis: 0.35 }, darkmetal: { metal: 1, color: 0x5a4c40, r: 0.32, env: 1.0, emis: 0.55 },
   // mirrors: pure reflection of the room probe (a baked mirror is only a flat stand-in colour and reads as a hole)
@@ -196,7 +200,83 @@ function makeArt(file, baked) {
   depthStep(m, ZF_TOP + 4);
   m.userData.art = true; return m;
 }
+// animated pool caustics on the baked tile materials below the water line (scene.caustics)
+const CAUSTIC = new Set(data.caustics?.mats || []);
+const causticT = { value: 0 };
+function applyCaustics(m) {
+  const cs = data.caustics, prev = m.onBeforeCompile;
+  m.onBeforeCompile = (sh, r) => {
+    if (prev) prev(sh, r);
+    sh.uniforms.uCT = causticT;
+    sh.vertexShader = 'varying vec3 vCWP;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\n  vCWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = `varying vec3 vCWP;
+uniform float uCT;
+float causticAt(vec2 q, float t) {          // tileable water caustic (iterated sine warp)
+  vec2 p = mod(q * 6.2832, 6.2832) - 250.0, i = p; float c = 1.0;
+  for (int n = 0; n < 4; n++) {
+    float tt = t * (1.0 - (3.5 / float(n + 1)));
+    i = p + vec2(cos(tt - i.x) + sin(tt + i.y), sin(tt - i.y) + cos(tt + i.x));
+    c += 1.0 / length(vec2(p.x / (sin(i.x + tt) / 0.005), p.y / (cos(i.y + tt) / 0.005)));
+  }
+  c /= 4.0; c = 1.17 - pow(c, 1.4);
+  return pow(abs(c), 8.0);
+}
+` + sh.fragmentShader.replace('#include <opaque_fragment>', `
+  float cDepth = clamp((${cs.surface.toFixed(3)} - vCWP.y - 0.02) * 4.0, 0.0, 1.0);
+  float cFade = smoothstep(18.0, 6.0, length(vCWP - cameraPosition));   // unresolved far away: shimmer only
+  vec2 cq = vCWP.xz * ${cs.scale.toFixed(3)};
+  float cs = 0.6 * causticAt(cq, uCT) + 0.4 * causticAt(cq * 1.37 + 0.31, uCT * 1.13 + 2.0);
+  outgoingLight *= mix(vec3(1.0), vec3(0.60, 0.76, 0.84), cDepth);     // light lost on the way down through the water
+  outgoingLight += outgoingLight * vec3(0.85, 1.0, 1.0) * cs * ${cs.strength.toFixed(3)} * cDepth * mix(0.35, 1.0, cFade);
+#include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => 'caustic';
+  return m;
+}
+// full-resolution surface detail (scene.detail): a seamless tile map laid over baked materials in world space,
+// as a ratio to its mean colour, so the lightmap keeps the lighting and the stone keeps its grain and veins.
+// Two samples at different scale / rotation are blended to hide the tile repeat on large floors.
+const DETAIL = new Set(data.detail?.mats || []);
+let detailTex = null;
+function applyDetail(m, key) {
+  const dt = data.detail, prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey !== THREE.Material.prototype.customProgramCacheKey ? m.customProgramCacheKey.bind(m) : null;
+  if (!detailTex) {
+    detailTex = new THREE.TextureLoader().load(url(dt.tex));
+    detailTex.colorSpace = THREE.SRGBColorSpace; detailTex.wrapS = detailTex.wrapT = THREE.RepeatWrapping;
+    detailTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  }
+  const mean = dt.mean.map(v => v.toFixed(4)).join(', '), tint = ((dt.tint || {})[key] || [1, 1, 1]).map(v => v.toFixed(4)).join(', ');
+  m.onBeforeCompile = (sh, r) => {
+    sh.uniforms.tDetail = { value: detailTex };
+    sh.vertexShader = 'varying vec3 vDWP;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\n  vDWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = 'varying vec3 vDWP;\nuniform sampler2D tDetail;\n' + sh.fragmentShader.replace(
+      '#include <opaque_fragment>', `{
+    vec3 dn = normalize(cross(dFdx(vDWP), dFdy(vDWP)));
+    vec2 duv = abs(dn.y) > 0.6 ? vDWP.xz : (abs(dn.x) > abs(dn.z) ? vDWP.zy : vDWP.xy);
+    duv /= ${dt.size.toFixed(3)};
+    vec3 mean = vec3(${mean});
+    vec3 d1 = texture2D(tDetail, duv).rgb / mean;
+    vec3 d2 = texture2D(tDetail, mat2(0.8, -0.6, 0.6, 0.8) * duv * 0.37 + vec2(0.31, 0.67)).rgb / mean;
+    float wq = texture2D(tDetail, duv * 0.071 + 0.5, 6.0).g / mean.g;            // slow mask from the map's own clouds
+    float k = smoothstep(0.985, 1.015, wq);
+    vec3 d = mix(d1, d2, 0.35 + 0.3 * k);
+    outgoingLight *= mix(vec3(1.0), 1.0 + (d - 1.0) * 1.35, ${dt.strength.toFixed(3)}) * vec3(${tint});   // tint: cream warmth
+  }
+#include <opaque_fragment>`);
+    if (prev) prev(sh, r);
+  };
+  m.customProgramCacheKey = () => 'detail' + tint + (prevKey ? prevKey() : '');
+  return m;
+}
 function makeMat(name, baked) {
+  let m = makeMat0(name, baked);
+  const key = name.replace(/\.\d{3}$/, '');
+  if (DETAIL.has(key)) m = applyDetail(m, key);
+  return CAUSTIC.has(key) ? applyCaustics(m) : m;
+}
+function makeMat0(name, baked) {
   if (ART[name]) return makeArt(ART[name], baked);
   const key = MATCLS[name] || DECAL[name] || GLOSS_FLOORS[name] ? name : name.replace(/\.\d{3}$/, '');
   if (planar && GLOSS_FLOORS[key]) { const m = decal(new THREE.MeshBasicMaterial({ map: baked }), key); planar.apply(m, ...GLOSS_FLOORS[key]); m.userData.planar = true; return m; }
@@ -219,7 +299,20 @@ function splitTris(geo, tris) {
   const part = list => { const g2 = new THREE.BufferGeometry(); for (const k in geo.attributes) g2.setAttribute(k, geo.attributes[k]); g2.setIndex(list); g2.boundingSphere = geo.boundingSphere; return g2; };
   const r = [part(back), part(front)]; splitCache.set(geo, r); return r;
 }
+// geometry split by triangle centroid (shares the vertex data): [rest, triangles where pred(centroid)]
+function splitBy(geo, pred) {
+  const pos = geo.attributes.position, idx = geo.index ? geo.index.array : Uint32Array.from({ length: pos.count }, (_, i) => i);
+  const a = [], b = [], c = new THREE.Vector3(), v = new THREE.Vector3();
+  for (let t = 0; t < idx.length; t += 3) {
+    c.set(0, 0, 0);
+    for (let k = 0; k < 3; k++) c.add(v.fromBufferAttribute(pos, idx[t + k]));
+    (pred(c.multiplyScalar(1 / 3)) ? b : a).push(idx[t], idx[t + 1], idx[t + 2]);
+  }
+  const part = list => { const g2 = new THREE.BufferGeometry(); for (const k in geo.attributes) g2.setAttribute(k, geo.attributes[k]); g2.setIndex(list); g2.computeBoundingSphere(); return g2; };
+  return [part(a), part(b)];
+}
 const planarMeshes = [];
+const water = data.groups.some(g => g.kind === 'water') ? createWater({ sun: data.sun }) : null;   // pool surface
 const groupRoots = {};   // group name -> glTF scene root (for per-room visibility)
 const jobs = data.groups.map(async g => {
   const [glb, tex] = await Promise.all([loadGLB(g.glb), g.tex ? loadTex(g.tex) : null]);
@@ -273,6 +366,22 @@ const jobs = data.groups.map(async g => {
       o.material = glassMat; o.renderOrder = 2;
       o.geometry.computeVertexNormals();
       const r = new THREE.Mesh(o.geometry, glassRefl); r.renderOrder = 3; r.matrixAutoUpdate = false; extra.push([o, r]);
+      // tinted tier (e.g. balcony glass of the towers above the lobby): from below, clear glass turns into a sky mirror
+      // and the facade reads as empty; triangles above minY get a dark tint and a weaker reflection
+      const tt = data.glassTint;
+      if (tt) {
+        const [low, high] = splitBy(o.geometry, c => c.y > tt.minY);
+        if (high.index.count) {
+          o.geometry = low; r.geometry = low;
+          const tm = new THREE.MeshBasicMaterial({ color: tt.color, transparent: true, opacity: tt.opacity, depthWrite: false, side: THREE.DoubleSide });
+          const tr = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.05, metalness: 0, transparent: true, depthWrite: false,
+            blending: THREE.AdditiveBlending, envMapIntensity: tt.env, side: THREE.DoubleSide });
+          boxProject(tr); reflective.push(tr);
+          for (const [m, ro] of [[tm, 2], [tr, 3]]) { const t = new THREE.Mesh(high, m); t.renderOrder = ro; t.matrixAutoUpdate = false; extra.push([o, t]); }
+        }
+      }
+    } else if (g.kind === 'water') {
+      o.material = water.material; o.renderOrder = 1;
     } else if (g.kind === 'pbr') {
       const m = o.material;
       if (m.map) { m.alphaTest = 0.4; m.transparent = false; }
@@ -351,6 +460,10 @@ function probeRoom(rid) {
   return probeRid;
 }
 
+// the pool reflects an equirect render taken just above the water (towers and palms in it), not the far panorama
+if (data.water?.env) new THREE.TextureLoader().load(url(data.water.env), t => {
+  t.colorSpace = THREE.SRGBColorSpace; if (water) water.setEnv(t, data.panoYaw || 0);
+});
 if (data.pano) loadTex(data.pano).then(t => {
   if (!t.isCompressedTexture) t.flipY = true;   // KTX2 pano is stored pre-flipped
   t.mapping = THREE.EquirectangularReflectionMapping;
@@ -503,6 +616,7 @@ window.__tc = { // small hook for automated QA screenshots
 const optList = document.getElementById('optList'), totalEl = document.getElementById('total');
 const sel = {};
 const won = n => (n > 0 ? '+' : '') + '₩' + n.toLocaleString('ko-KR');
+if (!data.options.length) for (const id of ['optToggle', 'opts']) document.getElementById(id).style.display = 'none';
 data.options.forEach(op => {
   sel[op.id] = 0;
   const g = document.createElement('div'); g.className = 'grp';
@@ -632,6 +746,8 @@ let bob = 0;
 renderer.setAnimationLoop(() => {
   const raw = clock.getDelta(), dt = Math.min(raw, 0.1);
   if (started) adaptRes(raw);
+  if (water) water.update(dt);
+  causticT.value += dt * 0.55;
   if (flyTo) {
     flyTo.t = Math.min(1, flyTo.t + dt / 0.9);
     const k = flyTo.t < .5 ? 2 * flyTo.t * flyTo.t : 1 - Math.pow(-2 * flyTo.t + 2, 2) / 2;

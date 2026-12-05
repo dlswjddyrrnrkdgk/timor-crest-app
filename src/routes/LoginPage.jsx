@@ -17,6 +17,7 @@ const UNIT_TOURS = [
   { slug: "m-type", label: "M-Type", summary: "방 3 · 드레스룸 · 욕실 2 · 테라스" },
   { slug: "pa-type", label: "PA-Type", summary: "펜트하우스 · 방 4 · 알파룸 · 드레스룸 · 욕실 4 · 정원 테라스" },
   { slug: "pb-type", label: "PB-Type", summary: "펜트하우스 · 방 4 · 알파룸 · 드레스룸 · 욕실 4 · 테라스" },
+  { slug: "community", label: "커뮤니티 3F", summary: "수영장 · 피트니스 · 레스토랑·카페 · 선데크 · 로비" },
 ];
 
 export default function LoginPage() {

@@ -108,6 +108,8 @@ const IS_MOBILE = isTouch || Math.min(screen.width, screen.height) < 820;
 const CLS = {
   polished: { r: 0.12, env: 1.0 }, stone: { r: 0.26, env: 0.9 }, lacquer: { r: 0.30, env: 0.8 },
   wood: { r: 0.42, env: 0.6 }, satin: { r: 0.55, env: 0.45 }, blackglass: { r: 0.03, env: 1.0 },
+  // apartment glazing seen from outside: dark tint, the sky only half as strong (a full mirror reads as empty rooms)
+  towerglass: { r: 0.05, env: 0.16 },
   steel: { metal: 1, color: 0x9d9a95, r: 0.32, env: 0.85, emis: 0.30 }, bronze: { metal: 1, color: 0x6b5442, r: 0.36, env: 1.0, emis: 0.55 },
   brass: { metal: 1, color: 0xd9ad6b, r: 0.24, env: 1.0, emis: 0.35 }, darkmetal: { metal: 1, color: 0x5a4c40, r: 0.32, env: 1.0, emis: 0.55 },
   // mirrors: pure reflection of the room probe (a baked mirror is only a flat stand-in colour and reads as a hole)
@@ -221,6 +223,18 @@ function splitTris(geo, tris) {
   const part = list => { const g2 = new THREE.BufferGeometry(); for (const k in geo.attributes) g2.setAttribute(k, geo.attributes[k]); g2.setIndex(list); g2.boundingSphere = geo.boundingSphere; return g2; };
   const r = [part(back), part(front)]; splitCache.set(geo, r); return r;
 }
+// geometry split by triangle centroid (shares the vertex data): [rest, triangles where pred(centroid)]
+function splitBy(geo, pred) {
+  const pos = geo.attributes.position, idx = geo.index ? geo.index.array : Uint32Array.from({ length: pos.count }, (_, i) => i);
+  const a = [], b = [], c = new THREE.Vector3(), v = new THREE.Vector3();
+  for (let t = 0; t < idx.length; t += 3) {
+    c.set(0, 0, 0);
+    for (let k = 0; k < 3; k++) c.add(v.fromBufferAttribute(pos, idx[t + k]));
+    (pred(c.multiplyScalar(1 / 3)) ? b : a).push(idx[t], idx[t + 1], idx[t + 2]);
+  }
+  const part = list => { const g2 = new THREE.BufferGeometry(); for (const k in geo.attributes) g2.setAttribute(k, geo.attributes[k]); g2.setIndex(list); g2.computeBoundingSphere(); return g2; };
+  return [part(a), part(b)];
+}
 const planarMeshes = [];
 const water = data.groups.some(g => g.kind === 'water') ? createWater({ sun: data.sun }) : null;   // pool surface
 const groupRoots = {};   // group name -> glTF scene root (for per-room visibility)
@@ -276,6 +290,20 @@ const jobs = data.groups.map(async g => {
       o.material = glassMat; o.renderOrder = 2;
       o.geometry.computeVertexNormals();
       const r = new THREE.Mesh(o.geometry, glassRefl); r.renderOrder = 3; r.matrixAutoUpdate = false; extra.push([o, r]);
+      // tinted tier (e.g. balcony glass of the towers above the lobby): from below, clear glass turns into a sky mirror
+      // and the facade reads as empty; triangles above minY get a dark tint and a weaker reflection
+      const tt = data.glassTint;
+      if (tt) {
+        const [low, high] = splitBy(o.geometry, c => c.y > tt.minY);
+        if (high.index.count) {
+          o.geometry = low; r.geometry = low;
+          const tm = new THREE.MeshBasicMaterial({ color: tt.color, transparent: true, opacity: tt.opacity, depthWrite: false, side: THREE.DoubleSide });
+          const tr = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.05, metalness: 0, transparent: true, depthWrite: false,
+            blending: THREE.AdditiveBlending, envMapIntensity: tt.env, side: THREE.DoubleSide });
+          boxProject(tr); reflective.push(tr);
+          for (const [m, ro] of [[tm, 2], [tr, 3]]) { const t = new THREE.Mesh(high, m); t.renderOrder = ro; t.matrixAutoUpdate = false; extra.push([o, t]); }
+        }
+      }
     } else if (g.kind === 'water') {
       o.material = water.material; o.renderOrder = 1;
     } else if (g.kind === 'pbr') {

@@ -10,7 +10,7 @@ import { ZFIX } from './zfix.js';
 const TYPE = (location.pathname.match(/\/tour\/([\w-]+)/) || [null, 'e-type'])[1];
 const ASSET_ROOT = (import.meta.env.VITE_TOUR_ASSET_BASE || '/tour-assets').replace(/\/$/, '');
 // Assets are cached as immutable, so every asset update must ship under a new version folder.
-const ASSET_VERSION = { 'g-type': 'v13', 'e-type': 'v8', 'm-type': 'v12', 'pa-type': 'v7', 'pb-type': 'v8', community: 'v2' };
+const ASSET_VERSION = { 'g-type': 'v13', 'e-type': 'v8', 'm-type': 'v12', 'pa-type': 'v7', 'pb-type': 'v8', community: 'v3' };
 const BASE = `${ASSET_ROOT}/${TYPE}/${ASSET_VERSION[TYPE] || 'v2'}/`;
 // tours that are not an apartment type (shared amenities) carry their own names
 const SPECIAL = { community: { label: '커뮤니티 3F', start: '3층 커뮤니티 · 수영장 둘러보기' } };
@@ -363,9 +363,19 @@ const jobs = data.groups.map(async g => {
         }
       }
     } else if (g.kind === 'glass') {
+      const gm = (data.glassMats || {})[o.material?.name || ''];   // per-material tint (e.g. black glass of closed rooms)
       o.material = glassMat; o.renderOrder = 2;
       o.geometry.computeVertexNormals();
       const r = new THREE.Mesh(o.geometry, glassRefl); r.renderOrder = 3; r.matrixAutoUpdate = false; extra.push([o, r]);
+      if (gm) {
+        if (!gm.mats) {
+          const tm = new THREE.MeshBasicMaterial({ color: gm.color, transparent: true, opacity: gm.opacity, depthWrite: false, side: THREE.DoubleSide });
+          const tr = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.04, metalness: 0, transparent: true, depthWrite: false,
+            blending: THREE.AdditiveBlending, envMapIntensity: gm.env, side: THREE.DoubleSide });
+          boxProject(tr); reflective.push(tr); gm.mats = [tm, tr];
+        }
+        o.material = gm.mats[0]; r.material = gm.mats[1];
+      }
       // tinted tier (e.g. balcony glass of the towers above the lobby): from below, clear glass turns into a sky mirror
       // and the facade reads as empty; triangles above minY get a dark tint and a weaker reflection
       const tt = data.glassTint;

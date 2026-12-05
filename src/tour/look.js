@@ -274,7 +274,8 @@ void main() {
   float spec = pow(sd, 900.0) * 5.0 + pow(sd, 60.0) * 0.12;
   vec3 body = mix(uShallow, uDeep, smoothstep(0.15, 0.95, 1.0 - cosT));
   vec3 col = mix(body, refl, F) + spec;
-  gl_FragColor = vec4(col, clamp(mix(0.38, 0.97, F) + spec, 0.0, 1.0));
+  // the tiles below carry the depth tint and the caustics, so the surface lets more of them through
+  gl_FragColor = vec4(col, clamp(mix(0.24, 0.96, F) + spec, 0.0, 1.0));
   #include <colorspace_fragment>
 }`
   });

@@ -200,7 +200,46 @@ function makeArt(file, baked) {
   depthStep(m, ZF_TOP + 4);
   m.userData.art = true; return m;
 }
+// animated pool caustics on the baked tile materials below the water line (scene.caustics)
+const CAUSTIC = new Set(data.caustics?.mats || []);
+const causticT = { value: 0 };
+function applyCaustics(m) {
+  const cs = data.caustics, prev = m.onBeforeCompile;
+  m.onBeforeCompile = (sh, r) => {
+    if (prev) prev(sh, r);
+    sh.uniforms.uCT = causticT;
+    sh.vertexShader = 'varying vec3 vCWP;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\n  vCWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = `varying vec3 vCWP;
+uniform float uCT;
+float causticAt(vec2 q, float t) {          // tileable water caustic (iterated sine warp)
+  vec2 p = mod(q * 6.2832, 6.2832) - 250.0, i = p; float c = 1.0;
+  for (int n = 0; n < 4; n++) {
+    float tt = t * (1.0 - (3.5 / float(n + 1)));
+    i = p + vec2(cos(tt - i.x) + sin(tt + i.y), sin(tt - i.y) + cos(tt + i.x));
+    c += 1.0 / length(vec2(p.x / (sin(i.x + tt) / 0.005), p.y / (cos(i.y + tt) / 0.005)));
+  }
+  c /= 4.0; c = 1.17 - pow(c, 1.4);
+  return pow(abs(c), 8.0);
+}
+` + sh.fragmentShader.replace('#include <opaque_fragment>', `
+  float cDepth = clamp((${cs.surface.toFixed(3)} - vCWP.y - 0.02) * 4.0, 0.0, 1.0);
+  float cFade = smoothstep(18.0, 6.0, length(vCWP - cameraPosition));   // unresolved far away: shimmer only
+  vec2 cq = vCWP.xz * ${cs.scale.toFixed(3)};
+  float cs = 0.6 * causticAt(cq, uCT) + 0.4 * causticAt(cq * 1.37 + 0.31, uCT * 1.13 + 2.0);
+  outgoingLight *= mix(vec3(1.0), vec3(0.60, 0.76, 0.84), cDepth);     // light lost on the way down through the water
+  outgoingLight += outgoingLight * vec3(0.85, 1.0, 1.0) * cs * ${cs.strength.toFixed(3)} * cDepth * mix(0.35, 1.0, cFade);
+#include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => 'caustic';
+  return m;
+}
 function makeMat(name, baked) {
+  const m = makeMat0(name, baked);
+  const key = name.replace(/\.\d{3}$/, '');
+  return CAUSTIC.has(key) ? applyCaustics(m) : m;
+}
+function makeMat0(name, baked) {
   if (ART[name]) return makeArt(ART[name], baked);
   const key = MATCLS[name] || DECAL[name] || GLOSS_FLOORS[name] ? name : name.replace(/\.\d{3}$/, '');
   if (planar && GLOSS_FLOORS[key]) { const m = decal(new THREE.MeshBasicMaterial({ map: baked }), key); planar.apply(m, ...GLOSS_FLOORS[key]); m.userData.planar = true; return m; }
@@ -671,6 +710,7 @@ renderer.setAnimationLoop(() => {
   const raw = clock.getDelta(), dt = Math.min(raw, 0.1);
   if (started) adaptRes(raw);
   if (water) water.update(dt);
+  causticT.value += dt * 0.55;
   if (flyTo) {
     flyTo.t = Math.min(1, flyTo.t + dt / 0.9);
     const k = flyTo.t < .5 ? 2 * flyTo.t * flyTo.t : 1 - Math.pow(-2 * flyTo.t + 2, 2) / 2;

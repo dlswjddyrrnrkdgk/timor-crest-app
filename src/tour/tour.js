@@ -10,7 +10,7 @@ import { ZFIX } from './zfix.js';
 const TYPE = (location.pathname.match(/\/tour\/([\w-]+)/) || [null, 'e-type'])[1];
 const ASSET_ROOT = (import.meta.env.VITE_TOUR_ASSET_BASE || '/tour-assets').replace(/\/$/, '');
 // Assets are cached as immutable, so every asset update must ship under a new version folder.
-const ASSET_VERSION = { 'g-type': 'v13', 'e-type': 'v8', 'm-type': 'v12', 'pa-type': 'v7', 'pb-type': 'v8', community: 'v6' };
+const ASSET_VERSION = { 'g-type': 'v13', 'e-type': 'v8', 'm-type': 'v12', 'pa-type': 'v7', 'pb-type': 'v8', community: 'v7' };
 const BASE = `${ASSET_ROOT}/${TYPE}/${ASSET_VERSION[TYPE] || 'v2'}/`;
 // tours that are not an apartment type (shared amenities) carry their own names
 const SPECIAL = { community: { label: '커뮤니티 3F', start: '3층 커뮤니티 · 수영장 둘러보기' } };
@@ -237,43 +237,56 @@ float causticAt(vec2 q, float t) {          // tileable water caustic (iterated 
 // full-resolution surface detail (scene.detail): a seamless tile map laid over baked materials in world space,
 // as a ratio to its mean colour, so the lightmap keeps the lighting and the stone keeps its grain and veins.
 // Two samples at different scale / rotation are blended to hide the tile repeat on large floors.
-const DETAIL = new Set(data.detail?.mats || []);
-let detailTex = null;
-function applyDetail(m, key) {
-  const dt = data.detail, prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey !== THREE.Material.prototype.customProgramCacheKey ? m.customProgramCacheKey.bind(m) : null;
-  if (!detailTex) {
-    detailTex = new THREE.TextureLoader().load(url(dt.tex));
-    detailTex.colorSpace = THREE.SRGBColorSpace; detailTex.wrapS = detailTex.wrapT = THREE.RepeatWrapping;
-    detailTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+const DETAIL = new Map(), detailTexCache = {};
+for (const dt of [...(data.detail ? [data.detail] : []), ...(data.details || [])]) for (const k of dt.mats || []) DETAIL.set(k, dt);
+// world-space detail layers at full resolution over the baked light: porcelain (data.detail) plus any number of
+// texture layers (data.details: brick, oak, marble, walnut, ...). Where a layer owns the material's pattern the
+// baked albedo is flat (the texture's mean), so the viewer multiplies the baked light by texture / mean.
+// blend: mix a rotated, scaled second sample (hides the repeat of noise-like maps; off for bricks / planks).
+function applyDetail(m, key, dt) {
+  const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey !== THREE.Material.prototype.customProgramCacheKey ? m.customProgramCacheKey.bind(m) : null;
+  const src = LOW_MEM && dt.tex1k ? dt.tex1k : dt.tex;
+  let tx = detailTexCache[src];
+  if (!tx) {
+    tx = detailTexCache[src] = new THREE.TextureLoader().load(url(src));
+    tx.colorSpace = THREE.SRGBColorSpace; tx.wrapS = tx.wrapT = THREE.RepeatWrapping;
+    tx.anisotropy = renderer.capabilities.getMaxAnisotropy();
   }
-  const mean = dt.mean.map(v => v.toFixed(4)).join(', '), tint = ((dt.tint || {})[key] || [1, 1, 1]).map(v => v.toFixed(4)).join(', ');
+  const f3 = a => a.map(v => (+v).toFixed(4)).join(', ');
+  const mean = f3(dt.mean), tint = f3((dt.tint || {})[key] || [1, 1, 1]);
+  const blend = dt.blend !== false, gain = (dt.gain ?? (blend ? 1.35 : 1.0)).toFixed(3), str = (dt.strength ?? 1).toFixed(3);
+  const floorUV = dt.swap ? 'vDWP.zx' : 'vDWP.xz';
+  // desat: share of the baked colour cast to drop (keep its brightness, take the hue from the texture) -- for
+  // enclosed rooms where strongly coloured walls bled into their own bake (gym brick / cedar)
+  const desat = (dt.desat ?? 0).toFixed(3);
   m.onBeforeCompile = (sh, r) => {
-    sh.uniforms.tDetail = { value: detailTex };
+    sh.uniforms.tDetail = { value: tx };
     sh.vertexShader = 'varying vec3 vDWP;\n' + sh.vertexShader.replace('#include <begin_vertex>',
       '#include <begin_vertex>\n  vDWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = 'varying vec3 vDWP;\nuniform sampler2D tDetail;\n' + sh.fragmentShader.replace(
       '#include <opaque_fragment>', `{
     vec3 dn = normalize(cross(dFdx(vDWP), dFdy(vDWP)));
-    vec2 duv = abs(dn.y) > 0.6 ? vDWP.xz : (abs(dn.x) > abs(dn.z) ? vDWP.zy : vDWP.xy);
-    duv /= ${dt.size.toFixed(3)};
+    vec2 duv = abs(dn.y) > 0.6 ? ${floorUV} : (abs(dn.x) > abs(dn.z) ? vDWP.zy : vDWP.xy);
+    duv /= ${(+dt.size).toFixed(3)};
     vec3 mean = vec3(${mean});
-    vec3 d1 = texture2D(tDetail, duv).rgb / mean;
-    vec3 d2 = texture2D(tDetail, mat2(0.8, -0.6, 0.6, 0.8) * duv * 0.37 + vec2(0.31, 0.67)).rgb / mean;
+    ${dt.desat ? `{ const vec3 lw = vec3(0.2126, 0.7152, 0.0722);
+      outgoingLight = mix(outgoingLight, mean * (dot(outgoingLight, lw) / dot(mean, lw)), ${desat}); }` : ''}
+    vec3 d = texture2D(tDetail, duv).rgb / mean;
+    ${blend ? `vec3 d2 = texture2D(tDetail, mat2(0.8, -0.6, 0.6, 0.8) * duv * 0.37 + vec2(0.31, 0.67)).rgb / mean;
     float wq = texture2D(tDetail, duv * 0.071 + 0.5, 6.0).g / mean.g;            // slow mask from the map's own clouds
-    float k = smoothstep(0.985, 1.015, wq);
-    vec3 d = mix(d1, d2, 0.35 + 0.3 * k);
-    outgoingLight *= mix(vec3(1.0), 1.0 + (d - 1.0) * 1.35, ${dt.strength.toFixed(3)}) * vec3(${tint});   // tint: cream warmth
+    d = mix(d, d2, 0.35 + 0.3 * smoothstep(0.985, 1.015, wq));` : ''}
+    outgoingLight *= mix(vec3(1.0), 1.0 + (d - 1.0) * ${gain}, ${str}) * vec3(${tint});
   }
 #include <opaque_fragment>`);
     if (prev) prev(sh, r);
   };
-  m.customProgramCacheKey = () => 'detail' + tint + (prevKey ? prevKey() : '');
+  m.customProgramCacheKey = () => 'detail' + src + tint + desat + (prevKey ? prevKey() : '');
   return m;
 }
 function makeMat(name, baked) {
   let m = makeMat0(name, baked);
   const key = name.replace(/\.\d{3}$/, '');
-  if (DETAIL.has(key)) m = applyDetail(m, key);
+  if (DETAIL.has(key)) m = applyDetail(m, key, DETAIL.get(key));
   return CAUSTIC.has(key) ? applyCaustics(m) : m;
 }
 function makeMat0(name, baked) {
@@ -312,6 +325,20 @@ function splitBy(geo, pred) {
   return [part(a), part(b)];
 }
 const planarMeshes = [];
+// Repeated library meshes (shrubs, palms) come out of glTF as one Mesh per copy, i.e. one draw call each; copies
+// sharing geometry and material are folded into a single InstancedMesh.
+function instanceRepeats(root) {
+  root.updateMatrixWorld(true);
+  const groups = new Map();
+  root.traverse(o => { if (o.isMesh && !o.isInstancedMesh) { const k = o.geometry.uuid + '|' + o.material.uuid; (groups.get(k) || groups.set(k, []).get(k)).push(o); } });
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    const im = new THREE.InstancedMesh(list[0].geometry, list[0].material, list.length);
+    list.forEach((o, i) => { im.setMatrixAt(i, o.matrixWorld); o.parent.remove(o); });
+    im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); im.matrixAutoUpdate = false;
+    root.add(im);
+  }
+}
 const water = data.groups.some(g => g.kind === 'water') ? createWater({ sun: data.sun }) : null;   // pool surface
 const groupRoots = {};   // group name -> glTF scene root (for per-room visibility)
 const jobs = data.groups.map(async g => {
@@ -400,6 +427,7 @@ const jobs = data.groups.map(async g => {
     o.matrixAutoUpdate = false; o.updateMatrix();
   });
   for (const [o, r] of extra) { r.matrix.copy(o.matrix); o.parent.add(r); }
+  if (g.kind === 'pbr') instanceRepeats(glb.scene);
   groupRoots[g.name] = glb.scene;
   scene.add(glb.scene);
 });

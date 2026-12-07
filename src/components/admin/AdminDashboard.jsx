@@ -129,7 +129,7 @@ function UnitSummary({ summary, t }) {
 }
 
 function DocumentRow({ document, t }) {
-  return <article className="crm-document-row"><span className={`crm-file-icon crm-file-icon--${getFileKind(document)}`}>{getFileKind(document).toUpperCase()}</span><span className="crm-list-row__main"><strong>{document.title || document.file_name || t("Untitled document")}</strong><small>{document.contractor?.full_name || document.unit?.unit_code || t("Timor Crest Residences")}</small></span><span className="crm-list-row__meta"><strong>{formatDate(document.created_at)}</strong><small>{document.category || document.mime_type || "FILE"}</small></span></article>;
+  return <article className="crm-document-row"><span className={`crm-file-icon crm-file-icon--${getFileKind(document)}`}>{getFileKind(document).toUpperCase()}</span><span className="crm-list-row__main"><strong>{document.title || document.file_name || t("Untitled document")}</strong><small>{document.contractor?.full_name || document.unit?.unit_code || t("Timor Crest Residences")}</small></span><span className="crm-list-row__meta"><strong>{formatDate(document.created_at)}</strong><small>{t(document.category) || document.mime_type || "FILE"}</small></span></article>;
 }
 
 function formatMoney(value, currency = "USD") {

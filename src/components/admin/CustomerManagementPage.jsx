@@ -263,7 +263,7 @@ function formatNumber(value, language) {
 }
 
 function translatePageMessage(message, t) {
-  return message === "Supabase 환경변수가 설정되지 않았습니다." ? t(message) : message;
+  return t(message);
 }
 
 const emptyFilters = { leads: { query: "", status: "all", source: "all" }, consultations: { query: "", method: "all", result: "all" } };

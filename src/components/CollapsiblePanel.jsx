@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { useLanguage } from "../i18n/LanguageProvider.jsx";
 
 export default function CollapsiblePanel({
   ariaLabel,
@@ -10,6 +11,7 @@ export default function CollapsiblePanel({
   summary,
   title,
 }) {
+  const { t } = useLanguage();
   const [expanded, setExpanded] = useState(defaultExpanded);
   const bodyId = useId();
   const panelClassName = ["collapsible-panel", expanded ? "is-expanded" : "is-collapsed", className]
@@ -29,7 +31,7 @@ export default function CollapsiblePanel({
           <button
             aria-controls={bodyId}
             aria-expanded={expanded}
-            aria-label={ariaLabel || `${title} ${expanded ? "접기" : "펼치기"}`}
+            aria-label={ariaLabel || `${title} ${expanded ? t("접기") : t("펼치기")}`}
             className="collapsible-panel__toggle"
             onClick={() => setExpanded((current) => !current)}
             type="button"

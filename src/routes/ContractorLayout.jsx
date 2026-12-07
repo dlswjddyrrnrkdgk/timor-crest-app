@@ -104,7 +104,7 @@ export default function ContractorLayout() {
             </button>
           </section>
         </div>
-        <nav className="bottom-nav" aria-label="Contractor navigation">
+        <nav className="bottom-nav" aria-label={t("Contractor navigation")}>
           {contractorNav.map(([path, label, iconPath]) => (
             <NavLink className={({ isActive }) => (isActive ? "is-active" : "")} end={path === ""} key={path || "home"} to={path}>
               <span className="nav-icon" aria-hidden="true">
@@ -126,7 +126,7 @@ function ContractorHome({ documentMessage, documentSummary, journeyMessage, jour
     <>
       <section className="home-hero">
         <div>
-          <span className="eyebrow">OWNER</span>
+          <span className="eyebrow">{t("OWNER")}</span>
           <h1>{t("내 계약 정보")}</h1>
           <p>{t("납부 현황과 주요 계약 정보를 간단히 확인하세요.")}</p>
         </div>
@@ -155,7 +155,7 @@ function ContractorHome({ documentMessage, documentSummary, journeyMessage, jour
 function ContractorPayments({ language, message, paymentSummary, status, summary, t }) {
   return (
     <>
-      <PageHeading kicker="PAYMENT" title={t("납부 현황")} />
+      <PageHeading kicker={t("PAYMENT")} title={t("납부 현황")} />
       {status === "loading" ? <section className="info-card"><p>{t("납부 정보를 불러오고 있습니다.")}</p></section> : null}
       {message ? <p className="form-error">{t(message)}</p> : null}
       {summary ? <PaymentSummaryCard paymentSummary={paymentSummary} summary={summary} t={t} /> : null}
@@ -169,7 +169,7 @@ function ContractorJourney({ journeyMessage, journeySteps, language, message, st
 
   return (
     <>
-      <PageHeading kicker="PROJECT JOURNEY" title={t("Journey")} />
+      <PageHeading kicker={t("PROJECT JOURNEY")} title={t("Journey")} />
       {status === "loading" ? <section className="info-card"><p>{t("Journey 정보를 불러오고 있습니다.")}</p></section> : null}
       {message ? <p className="form-error">{t(message)}</p> : null}
       {journeyMessage ? <p className="form-error">{t(journeyMessage)}</p> : null}
@@ -201,11 +201,11 @@ function ContractorPreview() {
   const { t } = useLanguage();
   return (
     <>
-      <PageHeading kicker="MY HOME PREVIEW" title={t("내 집 미리보기")} />
+      <PageHeading kicker={t("MY HOME PREVIEW")} title={t("내 집 미리보기")} />
       <section className="preview-visual">
         <div className="floor-plan">
           {["Living", "Kitchen", "Bed", "Bath"].map((label) => (
-            <span className={`room ${label.toLowerCase()}`} key={label}>{label}</span>
+            <span className={`room ${label.toLowerCase()}`} key={label}>{t(label)}</span>
           ))}
         </div>
       </section>
@@ -218,12 +218,13 @@ function ContractorPreview() {
 }
 
 function PlaceholderPage({ kicker, message, title }) {
+  const { t } = useLanguage();
   return (
     <>
       <PageHeading kicker={kicker} title={title} />
       <section className="info-card">
-        <h3>준비 중</h3>
-        <p>{message}</p>
+        <h3>{t("준비 중")}</h3>
+        <p>{t(message)}</p>
       </section>
     </>
   );
@@ -364,7 +365,7 @@ function ContractorDocuments({ documentMessage, documentSummary, message, openMy
 
   return (
     <>
-      <PageHeading kicker="DOCUMENTS" title={t("문서")} />
+      <PageHeading kicker={t("DOCUMENTS")} title={t("문서")} />
       {status === "loading" ? <section className="info-card"><p>{t("문서 정보를 불러오고 있습니다.")}</p></section> : null}
       {message ? <p className="form-error">{t(message)}</p> : null}
       {documentMessage ? <p className="form-error">{t(documentMessage)}</p> : null}
@@ -385,11 +386,12 @@ function ContractorDocuments({ documentMessage, documentSummary, message, openMy
 }
 
 function ContractorDocumentCard({ document, onOpen, t }) {
+  const { language } = useLanguage();
   return (
     <article className="document-card contractor-document-card">
       <header>
         <div>
-          <span className="document-kind">{document.category}</span>
+          <span className="document-kind">{t(document.category)}</span>
           <h3>{document.title}</h3>
           <p className="file-name">{document.file_name}</p>
         </div>
@@ -397,7 +399,7 @@ function ContractorDocumentCard({ document, onOpen, t }) {
       </header>
       <div className="stage-meta">
         <MiniStat label={t("파일 크기")} value={formatFileSize(document.file_size)} />
-        <MiniStat label={t("등록일")} value={formatDate(document.created_at)} />
+        <MiniStat label={t("등록일")} value={formatDate(document.created_at, t, language)} />
       </div>
       {document.note ? <p>{document.note}</p> : null}
       <button className="primary-button document-open-button" onClick={() => onOpen(document.file_path)} type="button">
@@ -459,9 +461,10 @@ function JourneyStageCard({ item, language, t }) {
     <article className="stage-card journey-stage-card">
       <header>
         <div>
-          <span className="eyebrow">STEP {item.step_no}</span>
+          <span className="eyebrow">{t("STEP {n}", { n: item.step_no })}</span>
           <h3>{displayTitle}</h3>
-          {item.subtitle ? <p className="journey-subtitle">{item.subtitle}</p> : null}
+          {/* the stored subtitle is a one-language note (the seed data is English): show it only on the matching page */}
+          {item.subtitle && /[가-힣]/.test(item.subtitle) === (language !== "en") ? <p className="journey-subtitle">{item.subtitle}</p> : null}
         </div>
         <JourneyStatusChip status={item.status} t={t} />
       </header>
@@ -581,7 +584,7 @@ function formatPaymentMethod(value, t) {
   }[value] || t("미설정");
 }
 
-function formatDate(value) {
-  if (!value) return "미등록";
-  return new Date(value).toLocaleDateString("ko-KR");
+function formatDate(value, t, language) {
+  if (!value) return t("미등록");
+  return new Date(value).toLocaleDateString(language === "en" ? "en-US" : "ko-KR");
 }

@@ -60,7 +60,7 @@ export default function JourneyPage({
     <div className="crm-dashboard crm-journey">
       <section className="crm-page-heading crm-journey__heading">
         <div>
-          <span className="crm-eyebrow">PROJECT JOURNEY</span>
+          <span className="crm-eyebrow">{t("PROJECT JOURNEY")}</span>
           <h1>{t("Journey")}</h1>
           <p>{t("Manage the shared project journey and construction progress.")}</p>
           <span className="crm-project-scope-note">{t("Current Project")}: {selectedProject?.name || t("Not available")} · {t("Showing project-specific data.")}</span>

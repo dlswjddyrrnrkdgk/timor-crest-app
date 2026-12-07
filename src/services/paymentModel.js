@@ -21,7 +21,7 @@ export const DEFAULT_PAYMENT_RATIOS = {
 };
 
 const KOREAN_PAYMENT_STEP_TITLES = {
-  1: "BOOKING FEE",
+  1: "예약금",
   2: "8주 이내 계약금",
   3: "기초공사 시",
   4: "골조공사 시",

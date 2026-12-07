@@ -63,7 +63,7 @@ export default function ExpandableSelectList({
             );
           })
         ) : (
-          <p>{emptyMessage}</p>
+          <p>{t(emptyMessage)}</p>
         )}
       </div>
     </div>

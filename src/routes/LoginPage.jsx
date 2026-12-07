@@ -22,7 +22,7 @@ const UNIT_TOURS = [
 export default function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
   const [status, setStatus] = useState("checking");
   const [message, setMessage] = useState(location.state?.error || "");
   const [form, setForm] = useState({ email: "", password: "" });
@@ -73,8 +73,8 @@ export default function LoginPage() {
   }
 
   return (
-    <LoginFrame statusLabel={t("Login")} title="Timor Crest Portal">
-      <form className="login-card" onSubmit={handleSubmit} aria-label="Portal login">
+    <LoginFrame statusLabel={t("Login")} title={t("Timor Crest Portal")}>
+      <form className="login-card" onSubmit={handleSubmit} aria-label={t("Portal login")}>
         <h2>{t("로그인")}</h2>
         <label className="field">
           <span>{t("이메일")}</span>
@@ -105,12 +105,12 @@ export default function LoginPage() {
       </form>
       <p className="security-note">{t("계정은 관리자 초대 또는 수동 등록으로만 발급됩니다.")}</p>
       <section className="tour-card" aria-label={t("세대 타입 3D 둘러보기")}>
-        <span className="eyebrow">3D WALKTHROUGH</span>
+        <span className="eyebrow">{t("3D WALKTHROUGH")}</span>
         <h2>{t("세대 타입 3D 둘러보기")}</h2>
         <p>{t("실제 세대를 걷듯이 둘러보고 인테리어 옵션을 비교해 보세요.")}</p>
         <div className="tour-card__list">
           {UNIT_TOURS.map((tour) => (
-            <a className="tour-card__item" href={`/tour/${tour.slug}`} key={tour.slug}>
+            <a className="tour-card__item" href={`/tour/${tour.slug}?lang=${language}`} key={tour.slug}>
               <strong>{tour.label}</strong>
               <small>{t(tour.summary)}</small>
               <span aria-hidden="true">→</span>
@@ -123,6 +123,7 @@ export default function LoginPage() {
 }
 
 function LoginFrame({ children, statusLabel, title }) {
+  const { t } = useLanguage();
   return (
     <main className="demo-stage" aria-label="Timor Crest login">
       <section className="phone-frame" aria-label="20:9 smartphone screen">
@@ -136,7 +137,7 @@ function LoginFrame({ children, statusLabel, title }) {
         <div className="screen-viewport">
           <section className="view-screen is-active login-screen">
             <div className="login-brand">
-              <span className="eyebrow">SECURE PORTAL</span>
+              <span className="eyebrow">{t("SECURE PORTAL")}</span>
               <h1>{title}</h1>
             </div>
             {children}

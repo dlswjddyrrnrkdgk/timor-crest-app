@@ -1,3 +1,4 @@
+import { T, L, EN } from './i18n.js';      // first: swaps the page texts before anything else runs
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
@@ -13,10 +14,10 @@ const ASSET_ROOT = (import.meta.env.VITE_TOUR_ASSET_BASE || '/tour-assets').repl
 const ASSET_VERSION = { 'g-type': 'v13', 'e-type': 'v8', 'm-type': 'v12', 'pa-type': 'v7', 'pb-type': 'v8', community: 'v7' };
 const BASE = `${ASSET_ROOT}/${TYPE}/${ASSET_VERSION[TYPE] || 'v2'}/`;
 // tours that are not an apartment type (shared amenities) carry their own names
-const SPECIAL = { community: { label: '커뮤니티 3F', start: '3층 커뮤니티 · 수영장 둘러보기' } };
+const SPECIAL = { community: { label: T('community'), start: T('communityStart') } };
 const TYPE_LABEL = SPECIAL[TYPE]?.label || TYPE.replace(/-type$/i, '').toUpperCase() + '-Type';
-document.title = `TIMOR CREST · ${TYPE_LABEL} 3D 둘러보기`;
-for (const [id, text] of [['brandType', `${TYPE_LABEL} · 3D 둘러보기`], ['startTitle', SPECIAL[TYPE]?.start || `${TYPE_LABEL} 세대 둘러보기`]]) {
+document.title = `TIMOR CREST · ${TYPE_LABEL} ${T('tourWord')}`;
+for (const [id, text] of [['brandType', `${TYPE_LABEL} · ${T('tourWord')}`], ['startTitle', SPECIAL[TYPE]?.start || `${TYPE_LABEL} ${T('unitTour')}`]]) {
   const el = document.getElementById(id); if (el) el.textContent = text;
 }
 const url = (p) => (/^https?:/.test(p) ? p : BASE + p);
@@ -27,7 +28,7 @@ const isTouch = matchMedia('(pointer:coarse)').matches;
 const LOW_MEM = isTouch || Math.min(screen.width, screen.height) < 820;
 if (isTouch) {
   document.body.classList.add('touch');
-  document.getElementById('keys').innerHTML = '<span><kbd>화면 왼쪽 드래그</kbd></span><span>이동</span><span><kbd>화면 오른쪽 드래그</kbd></span><span>시점 회전</span>';
+  document.getElementById('keys').innerHTML = T('touchKeys');
 }
 
 /* ---------- renderer / scene ---------- */
@@ -60,7 +61,7 @@ function resize() {
 addEventListener('resize', resize); resize();
 canvas.addEventListener('webglcontextlost', e => {
   e.preventDefault();
-  const p = document.getElementById('pct'); if (p) p.textContent = '기기 그래픽 메모리가 부족합니다. 다른 앱을 닫고 새로고침해 주세요.';
+  const p = document.getElementById('pct'); if (p) p.textContent = T('lowMemory');
 }, false);
 
 /* ---------- loading ---------- */
@@ -68,7 +69,7 @@ const manager = new THREE.LoadingManager();
 const bar = document.querySelector('#bar i'), pct = document.getElementById('pct'), go = document.getElementById('go');
 manager.onProgress = (_, done, total) => {
   const p = Math.round(done / total * 100);
-  bar.style.width = p + '%'; pct.textContent = '공간을 불러오는 중… ' + p + '%';
+  bar.style.width = p + '%'; pct.textContent = T('loading') + p + '%';
 };
 const ktx2 = new KTX2Loader(manager)
   .setTranscoderPath(`https://cdn.jsdelivr.net/npm/three@0.${THREE.REVISION}.0/examples/jsm/libs/basis/`)
@@ -573,8 +574,8 @@ document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === canvas;
   cross.style.display = locked ? 'block' : 'none';
   document.getElementById('hint').innerHTML = locked
-    ? '<kbd>W A S D</kbd> 이동 · 마우스 시점 · <kbd>Shift</kbd> 빠르게 · <kbd>Esc</kbd> 커서 해제'
-    : '화면을 클릭하면 다시 둘러볼 수 있습니다 · 옵션은 오른쪽에서 선택';
+    ? T('hintWalk')
+    : T('hintPaused');
 });
 addEventListener('mousemove', e => {
   if (document.pointerLockElement !== canvas) return;
@@ -631,7 +632,7 @@ if (isTouch) {
 const viewsEl = document.getElementById('views');
 let flyTo = null;
 data.views.forEach((v, i) => {
-  const b = document.createElement('button'); b.textContent = v.label;
+  const b = document.createElement('button'); b.textContent = L(v.label);
   b.onclick = () => teleport(v.p[0], v.p[2], v.yaw);
   viewsEl.appendChild(b);
 });
@@ -653,15 +654,15 @@ window.__tc = { // small hook for automated QA screenshots
 /* ---------- options ---------- */
 const optList = document.getElementById('optList'), totalEl = document.getElementById('total');
 const sel = {};
-const won = n => (n > 0 ? '+' : '') + '₩' + n.toLocaleString('ko-KR');
+const won = n => (n > 0 ? '+' : '') + '₩' + n.toLocaleString(EN ? 'en-US' : 'ko-KR');
 if (!data.options.length) for (const id of ['optToggle', 'opts']) document.getElementById(id).style.display = 'none';
 data.options.forEach(op => {
   sel[op.id] = 0;
   const g = document.createElement('div'); g.className = 'grp';
-  g.innerHTML = `<div class="t"><span>${op.label}</span><span>${op.area || ''}</span></div>`;
+  g.innerHTML = `<div class="t"><span>${L(op.label)}</span><span>${L(op.area) || ''}</span></div>`;
   op.choices.forEach((c, i) => {
     const b = document.createElement('button'); b.className = 'ch' + (i === 0 ? ' on' : '');
-    b.innerHTML = `<span class="sw" style="background:${c.swatch}"></span><span class="nm">${c.label}</span><span class="pr">${c.price ? won(c.price) : '기본'}</span>`;
+    b.innerHTML = `<span class="sw" style="background:${c.swatch}"></span><span class="nm">${L(c.label)}</span><span class="pr">${c.price ? won(c.price) : T('basePrice')}</span>`;
     b.onclick = async () => {
       g.querySelectorAll('.ch').forEach(x => x.classList.remove('on')); b.classList.add('on');
       sel[op.id] = i; updateTotal();
@@ -720,8 +721,21 @@ const planImg = document.createElement('canvas'); planImg.width = map.width; pla
   data.rooms.forEach(r => {
     if (r.hide) return;
     const p = r.lp || [(r.r[0] + r.r[2]) / 2, (r.r[1] + r.r[3]) / 2];
-    c.font = `500 ${r.fs || 17}px "Noto Sans KR", sans-serif`;
-    c.fillText(r.label, mx(p[0]), mz(p[1]));
+    // English names run longer than the Korean ones: shrink to the room's width, then wrap onto two lines
+    const text = L(r.label), room = (r.r[2] - r.r[0]) * S * 0.92;
+    let fs = r.fs || 17; c.font = `500 ${fs}px "Noto Sans KR", sans-serif`;
+    const w = c.measureText(text).width;
+    if (w > room) { fs = Math.max(11, Math.floor(fs * room / w)); c.font = `500 ${fs}px "Noto Sans KR", sans-serif`; }
+    if (c.measureText(text).width > room && text.includes(' ')) {
+      let parts = text.split(' · ');            // "Kitchen · Dining" -> two lines; else the space nearest the middle
+      if (parts.length !== 2) {
+        const sp = [...text].map((ch, i) => (ch === ' ' ? i : -1)).filter(i => i > 0)
+          .sort((x, y) => Math.abs(x - text.length / 2) - Math.abs(y - text.length / 2))[0];
+        parts = [text.slice(0, sp), text.slice(sp + 1)];
+      }
+      c.fillText(parts[0], mx(p[0]), mz(p[1]) - fs * 0.6);
+      c.fillText(parts[1], mx(p[0]), mz(p[1]) + fs * 0.6);
+    } else c.fillText(text, mx(p[0]), mz(p[1]));
   });
 }
 function drawMap() {
@@ -809,7 +823,7 @@ renderer.setAnimationLoop(() => {
   }
   camera.position.set(player.x, player.y + Math.sin(bob) * 0.012, player.z);
   camera.rotation.set(pitch, yaw, 0);
-  const rn = roomName(); if (rn !== lastRoom) { lastRoom = rn; roomEl.textContent = rn || TYPE_LABEL; }
+  const rn = roomName(); if (rn !== lastRoom) { lastRoom = rn; roomEl.textContent = L(rn) || TYPE_LABEL; }
   const rid = roomId(), prid = probeRoom(rid); if (prid) setProbe(probeFor(prid));
   stepProbeFade(dt);
   applyVis(rid);
@@ -850,4 +864,4 @@ await new Promise(res => { setTimeout(res, 8000); setProbe(probeFor(roomId()), r
   if (post) post.render(scene, camera); else renderer.render(scene, camera);
   for (const o of culled) o.frustumCulled = true;
 }
-pct.textContent = '준비 완료'; bar.style.width = '100%'; go.classList.add('ready');
+pct.textContent = T('ready'); bar.style.width = '100%'; go.classList.add('ready');

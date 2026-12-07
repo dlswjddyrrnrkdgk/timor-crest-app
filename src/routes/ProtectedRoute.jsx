@@ -41,6 +41,7 @@ export default function ProtectedRoute({ allowedRole, children }) {
 }
 
 function AuthFrame({ label, message }) {
+  const { t } = useLanguage();
   return (
     <main className="demo-stage" aria-label="Timor Crest auth status">
       <section className="phone-frame" aria-label="20:9 smartphone screen">
@@ -54,7 +55,7 @@ function AuthFrame({ label, message }) {
         <div className="screen-viewport">
           <section className="view-screen is-active">
             <div className="login-brand phase-status">
-              <span className="eyebrow">SECURE PORTAL</span>
+              <span className="eyebrow">{t("SECURE PORTAL")}</span>
               <h1>{message}</h1>
             </div>
           </section>

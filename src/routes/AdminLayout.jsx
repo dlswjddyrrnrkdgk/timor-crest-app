@@ -14,6 +14,7 @@ import AccountingPage from "../components/admin/AccountingPage.jsx";
 import SettingsPage from "../components/admin/SettingsPage.jsx";
 import CustomerManagementPage from "../components/admin/CustomerManagementPage.jsx";
 import { useLanguage } from "../i18n/LanguageProvider.jsx";
+import { getStoredLanguage } from "../i18n/translations.js";
 import { useProject } from "../context/ProjectContext.jsx";
 import {
   createContractor,
@@ -1035,9 +1036,9 @@ function ContractorsPage({
           <TextField label="address" name="address" onChange={updateContractorField} value={contractorForm.address} />
           <TextField label="status" name="status" onChange={updateContractorField} value={contractorForm.status} />
           <label className="field">
-            <span>unit_id</span>
+            <span>{t("unit_id")}</span>
             <select name="unit_id" onChange={updateContractorField} value={contractorForm.unit_id}>
-              <option value="">호수 선택</option>
+              <option value="">{t("호수 선택")}</option>
               {sortedUnits.map((unit) => (
                 <option key={unit.id} value={unit.id}>
                   {unit.unit_code}
@@ -1102,7 +1103,7 @@ function UnitsPage({
           title={t("호수 목록")}
         />
         {unitPageCount > 1 ? (
-          <div className="pagination unit-pagination" aria-label="호수 목록 페이지">
+          <div className="pagination unit-pagination" aria-label={t("호수 목록 페이지")}>
             <button disabled={unitPage === 1} onClick={() => changeUnitPage(unitPage - 1)} type="button">
               {t("이전")}
             </button>
@@ -1183,7 +1184,7 @@ function PaymentsPage({
         ) : (
           <>
             <div className="payment-context-card">
-              <span className="eyebrow">SELECTED CONTRACTOR</span>
+              <span className="eyebrow">{t("SELECTED CONTRACTOR")}</span>
               <strong>{selectedContractor.full_name}</strong>
               <p>{selectedContractor.email || t("이메일 없음")} / {selectedContractor.unit?.unit_code || t("호수 미연결")}</p>
             </div>
@@ -1278,7 +1279,7 @@ function JourneyPage({
   return (
     <>
       <section className="admin-panel">
-        <span className="eyebrow">PROJECT JOURNEY</span>
+        <span className="eyebrow">{t("PROJECT JOURNEY")}</span>
         <h2>{t("Journey 공정 관리")}</h2>
         <p>{t("이 공정 정보는 전체 프로젝트 공통이며, 수정 내용은 모든 계약자에게 동일하게 표시됩니다.")}</p>
         <AnimatedProgress label={t("전체 공정 진행률")} value={journeyOverallProgress} />
@@ -1340,7 +1341,7 @@ function DocumentsPage({
   return (
     <>
       <section className="admin-panel">
-        <span className="eyebrow">DOCUMENTS</span>
+        <span className="eyebrow">{t("DOCUMENTS")}</span>
         <h2>{t("문서 관리")}</h2>
         <p className="security-note">
           {t("문서는 private Storage bucket에 저장되며, 계약자는 자기 contractor_id 폴더의 문서만 signed URL로 열 수 있습니다.")}
@@ -1367,22 +1368,22 @@ function DocumentsPage({
         ) : (
           <>
             <div className="payment-context-card">
-              <span className="eyebrow">SELECTED CONTRACTOR</span>
+              <span className="eyebrow">{t("SELECTED CONTRACTOR")}</span>
               <strong>{selectedDocumentContractor.full_name}</strong>
               <p>{selectedDocumentContractor.email || t("이메일 없음")} / {selectedDocumentContractor.unit?.unit_code || t("호수 미연결")}</p>
             </div>
             <form className="admin-form compact-admin-form" key={selectedDocumentContractor.id} onSubmit={submitDocumentUpload}>
               <TextField label="title" name="title" onChange={updateDocumentFormField} value={documentForm.title} />
               <label className="field">
-                <span>category</span>
+                <span>{t("category")}</span>
                 <select name="category" onChange={updateDocumentFormField} value={documentForm.category}>
                   {DOCUMENT_CATEGORIES.map((category) => (
-                    <option key={category} value={category}>{category}</option>
+                    <option key={category} value={category}>{t(category)}</option>
                   ))}
                 </select>
               </label>
               <label className="field">
-                <span>file</span>
+                <span>{t("file")}</span>
                 <input
                   accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp"
                   onChange={(event) => setDocumentFile(event.target.files?.[0] || null)}
@@ -1477,7 +1478,7 @@ function renderUnitRecord(unit, t) {
         <small>{formatDisplayStatus(unit.status, t)}</small>
       </span>
       <span>
-        <strong>{unit.assignedContractorName || "empty"}</strong>
+        <strong>{t(unit.assignedContractorName || "empty")}</strong>
         <small>{t("분양자")}</small>
       </span>
       <span>
@@ -1559,7 +1560,7 @@ function AdminDocumentCard({ document, onDelete, onOpen, onSubmit, saving, t }) 
     <article className="document-card admin-document-card">
       <header>
         <div>
-          <span className="document-kind">{document.category}</span>
+          <span className="document-kind">{t(document.category)}</span>
           <h3>{document.title}</h3>
           <p className="file-name">{document.file_name}</p>
         </div>
@@ -1584,7 +1585,7 @@ function AdminDocumentCard({ document, onDelete, onOpen, onSubmit, saving, t }) 
           <span>{t("category")}</span>
           <select defaultValue={document.category || "other"} name="category">
             {DOCUMENT_CATEGORIES.map((category) => (
-              <option key={category} value={category}>{category}</option>
+              <option key={category} value={category}>{t(category)}</option>
             ))}
           </select>
         </label>
@@ -1716,7 +1717,7 @@ function JourneyStepForm({ item, language, onChange, t }) {
       <div className="admin-form compact-admin-form journey-step-form">
         <header>
           <div>
-            <span className="eyebrow">STEP {item.step_no}</span>
+            <span className="eyebrow">{t("STEP {n}", { n: item.step_no })}</span>
             <h3>{displayTitle}</h3>
           </div>
           <JourneyStatusChip status={item.status} t={t} />
@@ -1735,7 +1736,7 @@ function JourneyStepForm({ item, language, onChange, t }) {
         </label>
         <label className="field progress-edit-field">
           <span>{t("progress_percent")}</span>
-          <input aria-label={`STEP ${item.step_no} 진행률 슬라이더`} max="100" min="0" onChange={handleProgressChange} type="range" value={progress} />
+          <input aria-label={t("STEP {n} 진행률 슬라이더", { n: item.step_no })} max="100" min="0" onChange={handleProgressChange} type="range" value={progress} />
         </label>
         <TextField label="progress_percent 숫자" name="progress_percent" max="100" min="0" onChange={handleProgressChange} step="1" type="number" value={progress} />
         <TextField label="target_date" name="target_date" onChange={handleFieldChange} value={item.target_date || ""} type="date" />
@@ -1793,6 +1794,8 @@ function formatMoney(value, currency = "USD") {
 }
 
 function formatDate(value) {
-  if (!value) return "미등록";
-  return new Date(value).toLocaleDateString("ko-KR");
+  // read at render time: the whole tree re-renders when the language changes
+  const en = getStoredLanguage() === "en";
+  if (!value) return en ? "Not Registered" : "미등록";
+  return new Date(value).toLocaleDateString(en ? "en-US" : "ko-KR");
 }

@@ -15,7 +15,7 @@ const menuItems = [
 
 export default function AdminSidebar({ collapsed, onNavigate, t }) {
   return (
-    <aside className="crm-sidebar" aria-label="Admin CRM navigation">
+    <aside className="crm-sidebar" aria-label={t("Admin CRM navigation")}>
       <div className="crm-brand">
         <span className="crm-brand__mark"><AdminIcon name="building" size={22} /></span>
         <span className="crm-brand__compact" aria-hidden="true">TC</span>

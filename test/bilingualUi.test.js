@@ -36,7 +36,7 @@ describe("Bilingual UI", () => {
     for (const source of [loginPageSource, protectedRouteSource, adminTopbarSource, contractorLayoutSource]) {
       assert.match(source, /LanguageToggle/);
     }
-    assert.match(loginPageSource, /const \{ t \} = useLanguage\(\)/);
+    assert.match(loginPageSource, /const \{ language, t \} = useLanguage\(\)/);
     assert.match(protectedRouteSource, /const \{ t \} = useLanguage\(\)/);
     assert.match(adminLayoutSource, /const \{ language, t \} = useLanguage\(\)/);
     assert.match(contractorLayoutSource, /const \{ language, t \} = useLanguage\(\)/);

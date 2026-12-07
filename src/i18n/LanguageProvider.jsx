@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { LANGUAGE_STORAGE_KEY, normalizeLanguage, translations } from "./translations.js";
 
 const LanguageContext = createContext(null);
@@ -8,6 +8,10 @@ export function LanguageProvider({ children }) {
     if (typeof window === "undefined") return "en";
     return normalizeLanguage(window.localStorage.getItem(LANGUAGE_STORAGE_KEY));
   });
+
+  useEffect(() => {
+    document.documentElement.lang = language === "en" ? "en" : "ko";
+  }, [language]);
 
   function changeLanguage(nextLanguage) {
     const normalizedLanguage = normalizeLanguage(nextLanguage);
@@ -20,7 +24,14 @@ export function LanguageProvider({ children }) {
   }
 
   function t(key, replacements = {}) {
-    const translated = language === "en" ? translations.en[key] || key : translations.kr[key] || key;
+    const dictionary = language === "en" ? translations.en : translations.kr;
+    let translated = dictionary[key];
+    if (!translated && typeof key === "string") {
+      // "<known message>: <server detail>" -> translate the known part, keep the detail as it came
+      const cut = key.indexOf(": ");
+      if (cut > 0 && dictionary[key.slice(0, cut)]) translated = dictionary[key.slice(0, cut)] + key.slice(cut);
+    }
+    translated = translated || key;
     return Object.entries(replacements).reduce(
       (text, [name, value]) => text.replaceAll(`{${name}}`, value ?? ""),
       translated,

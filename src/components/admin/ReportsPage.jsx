@@ -150,8 +150,8 @@ export default function ReportsPage({ contractors = [], customerManagementData =
       <section aria-labelledby="today-office-brief" className="crm-reports__overview-section">
         <div className="crm-reports__overview-heading"><div><span className="crm-eyebrow">{t("Daily Operations")}</span><h2 id="today-office-brief">{t("Today Office Brief")}</h2></div><span className="crm-reports__overview-date">{formatDate(nowRef.current, language)}</span></div>
         <div className="crm-reports__brief-grid">
-          <OfficeBriefCard icon="customers" title={`${t("Customer Management")} · ${t("Today Consultations")}`} empty={t("No consultations today.")} items={officeBrief.consultations} renderItem={(item) => <OfficeActivityItem item={item} meta={`${formatActivityTime(item.time)}${item.method ? ` · ${t(getActivityLabel(item.method))}` : ""}`} title={item.customerName || t("Unlinked")} detail={item.result ? t(getActivityLabel(item.result)) : item.summary} />} />
-          <OfficeBriefCard icon="calendar" title={`${t("Schedule Management")} · ${t("Today Schedules")}`} empty={t("No schedules today.")} items={officeBrief.schedules} renderItem={(item) => <OfficeActivityItem item={item} meta={`${formatActivityTime(item.time)}${item.event_type ? ` · ${t(getActivityLabel(item.event_type))}` : ""}`} title={item.customerName ? `${item.title} · ${item.customerName}` : item.title} detail={item.status ? t(getActivityLabel(item.status)) : item.location} />} />
+          <OfficeBriefCard icon="customers" title={`${t("Customer Management")} · ${t("Today Consultations")}`} empty={t("No consultations today.")} items={officeBrief.consultations} renderItem={(item) => <OfficeActivityItem item={item} meta={`${item.time || t("All day")}${item.method ? ` · ${t(getActivityLabel(item.method))}` : ""}`} title={item.customerName || t("Unlinked")} detail={item.result ? t(getActivityLabel(item.result)) : item.summary} />} />
+          <OfficeBriefCard icon="calendar" title={`${t("Schedule Management")} · ${t("Today Schedules")}`} empty={t("No schedules today.")} items={officeBrief.schedules} renderItem={(item) => <OfficeActivityItem item={item} meta={`${item.time || t("All day")}${item.event_type ? ` · ${t(getActivityLabel(item.event_type))}` : ""}`} title={item.customerName ? `${item.title} · ${item.customerName}` : item.title} detail={item.status ? t(getActivityLabel(item.status)) : item.location} />} />
           <OfficeBriefCard icon="journey" title={`${t("Customer Management")} · ${t("Today Follow-ups")}`} empty={t("No follow-ups today.")} items={officeBrief.followUps} renderItem={(item) => <OfficeActivityItem item={item} meta={item.result ? t(getActivityLabel(item.result)) : t("Follow-up")} title={item.customerName || t("Unlinked")} detail={item.next_action || item.summary} />} />
           <OfficeBriefCard icon="bell" title={t("Office Attention")} empty={t("No attention items.")} items={officeBrief.attention} renderItem={(item) => <OfficeActivityItem item={item} meta={item.unitCode || t("Not available")} title={item.customerName ? `${item.unitCode || t("Unit")} · ${item.customerName}` : item.unitCode || t("Needs payment follow-up")} detail={`${t("Needs payment follow-up")} · ${formatCurrency(item.amount, language)}`} danger />} />
         </div>
@@ -203,10 +203,6 @@ function getActivityLabel(value) {
     cancelled: "Cancelled",
   };
   return labels[value] || value || "Not available";
-}
-
-function formatActivityTime(value) {
-  return value || "All day";
 }
 
 function formatCurrency(value, language) {

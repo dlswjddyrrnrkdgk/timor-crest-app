@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
+import { useLanguage } from "../i18n/LanguageProvider.jsx";
 
-export default function AnimatedProgress({ duration = 900, label = "진행률", suffix = "%", value = 0 }) {
+export default function AnimatedProgress({ duration = 900, label, suffix = "%", value = 0 }) {
+  const { t } = useLanguage();
+  label = label ?? t("진행률");
   const target = useMemo(() => Math.max(0, Math.min(Number(value ?? 0), 100)), [value]);
   const [displayValue, setDisplayValue] = useState(target);
   const [barValue, setBarValue] = useState(target);
